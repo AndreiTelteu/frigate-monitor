@@ -88,12 +88,28 @@ rollback() {
 # nu mai are upstream cu care să se compare.
 git merge --ff-only --quiet "$remote_rev"
 
+# Un fișier de config montat cu bind într-un container leagă inodul, nu calea: după ce git
+# rescrie `deploy/nginx.conf`, containerul vechi continuă să vadă conținutul vechi până e
+# recreat. Fără asta, un update care schimbă nginx pare aplicat și nu e.
+nginx_config_changed=0
+if ! git diff --quiet "$local_rev" "$remote_rev" -- \
+    deploy/nginx.conf deploy/nginx.prod.conf \
+    deploy/docker-compose.prod.yml deploy/docker-compose.vpn.yml; then
+    nginx_config_changed=1
+fi
+
 if ! compose build app; then
     echo "$(date -Is) update: build eșuat" >&2
     rollback
 fi
 
 compose up -d
+
+if [ "$nginx_config_changed" -eq 1 ]; then
+    echo "$(date -Is) update: configurația nginx s-a schimbat, recreez containerul"
+    compose up -d --force-recreate nginx
+fi
+
 compose run --rm --no-deps app ./frigate-monitor migrate --force || rollback
 
 if ! healthy; then
