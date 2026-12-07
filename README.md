@@ -4,7 +4,7 @@ A review interface for a [Frigate](https://frigate.video) NVR, built as a daily-
 
 It is not a copy of the Frigate UI. Frigate detects and records; this app asks "what happened, and I want to see exactly that", in as few clicks as possible.
 
-![Event grid](docs/screenshots/events-desktop.png)
+![Event grid](docs/screenshots/events-desktop.png?v=2)
 
 > All screenshots have the video areas and thumbnails **intentionally blurred**: the repo is public, and behind them is a real family's yard.
 
@@ -25,16 +25,16 @@ It is not a copy of the Frigate UI. Frigate detects and records; this app asks "
 
 | | |
 |---|---|
-| ![Event detail](docs/screenshots/event-detail-desktop.png) | ![Timeline](docs/screenshots/timeline-desktop.png) |
+| ![Event detail](docs/screenshots/event-detail-desktop.png?v=2) | ![Timeline](docs/screenshots/timeline-desktop.png?v=2) |
 | **Event detail** — player, playback modes, scrubber with preview, metadata, notes and tags | **Timeline** — what is recorded, gaps, markers colored by label |
-| ![Live](docs/screenshots/live-desktop.png) | ![Settings](docs/screenshots/settings-desktop.png) |
+| ![Live](docs/screenshots/live-desktop.png?v=2) | ![Settings](docs/screenshots/settings-desktop.png?v=2) |
 | **Live** — MSE through the proxy, a single audio track, lazy tiles | **Settings** — server, cameras, preferences, retention, manual sync |
 
 ### Mobile
 
 <p>
-  <img src="docs/screenshots/events-mobile.png" alt="Event grid on mobile" width="300">
-  <img src="docs/screenshots/event-detail-mobile.png" alt="Event detail on mobile" width="300">
+  <img src="docs/screenshots/events-mobile.png?v=2" alt="Event grid on mobile" width="300">
+  <img src="docs/screenshots/event-detail-mobile.png?v=2" alt="Event detail on mobile" width="300">
 </p>
 
 On a phone the filters start collapsed — the first screen shows events, not the filter form.
