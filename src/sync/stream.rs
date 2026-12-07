@@ -54,6 +54,11 @@ pub fn subscribe() -> broadcast::Receiver<Message> {
     channel().subscribe()
 }
 
+/// How many streams are open right now: the gauge `GET /metrics` reports.
+pub fn subscriber_count() -> usize {
+    channel().receiver_count()
+}
+
 /// Announce one message. With no stream open the message is dropped, which is the normal state of
 /// an app nobody is watching.
 pub fn publish(event: &'static str, data: Value) {

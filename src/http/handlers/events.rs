@@ -134,7 +134,7 @@ async fn neighbour(event: &Event, direction: Direction) -> laravel::Result<Optio
     query.first::<event::Marker>().await
 }
 
-async fn notes(event_id: &str) -> laravel::Result<Vec<NoteItem>> {
+pub(crate) async fn notes(event_id: &str) -> laravel::Result<Vec<NoteItem>> {
     let notes: Vec<EventNote> = EventNote::query()
         .filter(EventNote::event_id.eq(event_id))
         .order_by(col("created_at").asc())
@@ -144,7 +144,7 @@ async fn notes(event_id: &str) -> laravel::Result<Vec<NoteItem>> {
     Ok(notes.into_iter().map(NoteItem::from).collect())
 }
 
-async fn tags(event_id: &str) -> laravel::Result<Vec<TagItem>> {
+pub(crate) async fn tags(event_id: &str) -> laravel::Result<Vec<TagItem>> {
     #[derive(db::FromRow)]
     struct PivotRow {
         tag_id: u64,
@@ -379,7 +379,7 @@ struct ReviewPayload {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct NoteItem {
+pub(crate) struct NoteItem {
     id: u64,
     body: String,
     /// Epoch seconds, like every other time the API sends.
@@ -398,7 +398,7 @@ impl From<EventNote> for NoteItem {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TagItem {
+pub(crate) struct TagItem {
     id: u64,
     name: String,
     color: Option<String>,

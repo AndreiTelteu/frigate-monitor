@@ -40,6 +40,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import ErrorState from '../../components/ui/ErrorState';
 import Skeleton from '../../components/ui/Skeleton';
 import AppLayout from '../../layouts/AppLayout';
+import { clipFileName, shareUrl, sharedPosition } from '../../lib/share';
 import { wallTime } from '../../lib/vod';
 
 import EventMeta from './EventMeta';
@@ -104,6 +105,22 @@ function message(error: unknown): string {
 export default function Show(props: ShowPageProps) {
     const page = usePage();
     const sourceId = () => eventIdFromUrl(page.url);
+
+    // A share link carries the sender's playhead as `?at=<epoch>`. It is consumed by the first
+    // manifest that loads: later range switches and Prev/Next must keep their own target instead
+    // of jumping back to where the link was opened.
+    const initialShareAt = (): number | null => {
+        if (typeof window !== 'undefined') {
+            const fromLocation = sharedPosition(window.location.href).at;
+
+            if (fromLocation !== null) {
+                return fromLocation;
+            }
+        }
+
+        return sharedPosition(page.url).at;
+    };
+    let pendingShareAt = initialShareAt();
 
     // The server's playback body is the first paint. A retry asks the JSON endpoint, which is the
     // only way to tell "the NVR came back" apart from the payload the page was rendered with.
@@ -304,11 +321,14 @@ export default function Show(props: ShowPageProps) {
             return;
         }
 
+        const sharedAt = pendingShareAt;
+        pendingShareAt = null;
+
         setManifest({
             hlsUrl: data.hlsUrl,
             clips,
             rangeIndex: data.currentRangeIndex ?? -1,
-            startAt: seekOffset(marker?.start_time ?? data.range.start, clips),
+            startAt: seekOffset(sharedAt ?? marker?.start_time ?? data.range.start, clips),
         });
         setManifestCount((count) => count + 1);
     });
@@ -624,9 +644,27 @@ export default function Show(props: ShowPageProps) {
         router.visit(timelineUrl(props.event.camera, props.event.start_time, props.event.id));
     };
 
+    /** The wall clock the player is showing, or the event start before the player is ready. */
+    const sharePosition = (): number => {
+        const element = video();
+        const loaded = manifest();
+
+        if (element && loaded) {
+            const wall = wallTime(element.currentTime * 1000, loaded.clips);
+
+            if (Number.isFinite(wall) && wall > 0) {
+                return Math.floor(wall);
+            }
+        }
+
+        return Math.floor(shown().start_time);
+    };
+
     const copyLink = async () => {
         try {
-            await navigator.clipboard.writeText(window.location.href);
+            const url = new URL(shareUrl(currentId(), sharePosition()), window.location.origin);
+
+            await navigator.clipboard.writeText(url.toString());
             setCopyState('copied');
         } catch {
             setCopyState('failed');
@@ -1076,16 +1114,29 @@ export default function Show(props: ShowPageProps) {
                                     {(clip) => (
                                         <a
                                             href={clip()}
-                                            download={`${props.event.id}-clip.mp4`}
+                                            download={clipFileName(
+                                                props.event.camera,
+                                                props.event.start_time,
+                                            )}
+                                            title="Chunked MP4 remux for keeping a copy — not a seeking source"
                                             class={ACTION}
                                         >
-                                            Download clip (debug)
+                                            Download clip
                                         </a>
                                     )}
                                 </When>
 
+                                <a
+                                    href={`/api/events/${encodeURIComponent(props.event.id)}/export`}
+                                    download=""
+                                    title="Download this event's metadata, notes and tags as JSON"
+                                    class={ACTION}
+                                >
+                                    Export JSON
+                                </a>
+
                                 <Button variant="secondary" size="sm" onClick={() => void copyLink()}>
-                                    Copy link
+                                    Copy link at position
                                 </Button>
 
                                 <Button
@@ -1100,7 +1151,7 @@ export default function Show(props: ShowPageProps) {
 
                             <p class="text-2xs text-fg-subtle">
                                 <When when={copyState() === 'copied'}>
-                                    Link copied.
+                                    Link copied — it opens this event at the current playhead.
                                 </When>
                                 <When when={copyState() === 'failed'}>
                                     The clipboard is not available here — copy the address bar instead.
@@ -1108,8 +1159,17 @@ export default function Show(props: ShowPageProps) {
                             </p>
 
                             <p class="text-2xs text-fg-subtle">
-                                The clip is a chunked MP4: it downloads the event, it is not a seeking
-                                source. Use the player for seek.
+                                Download clip is a chunked MP4 remux (no `Content-Length`): the NVR
+                                builds it with ffmpeg on demand, so it is made for saving a copy,
+                                not for playback or seeking. Seeking belongs to the HLS player
+                                above. Your browser may still show the file once it has downloaded.
+                            </p>
+
+                            <p class="text-2xs text-fg-subtle">
+                                Export JSON holds the event's metadata, notes and tags only: no
+                                login token, no Frigate URL, no NVR host. The share link is this
+                                app's page at the current position; it reveals no credentials but
+                                still needs an app session to open.
                             </p>
                         </section>
 
@@ -1177,8 +1237,8 @@ export default function Show(props: ShowPageProps) {
                         </section>
 
                         <p class="text-2xs text-fg-subtle">
-                            `t` opens the timeline, `c` copies the link, `[` and `]` step between
-                            events.
+                            `t` opens the timeline, `c` copies the share link at the playhead, `[` and
+                            `]` step between events.
                         </p>
                     </aside>
                 </div>

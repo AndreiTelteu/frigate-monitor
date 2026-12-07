@@ -1,0 +1,14 @@
+{
+  "id": "025",
+  "criteriaSatisfied": true,
+  "result": "GET /settings plus five authenticated POST handlers cover the server (with a real connection test), cameras, cache/retention and a manual sync. Credentials are stored through save_credentials with AES-GCM and never re-exposed: props carry only hasCredentials and the username, a blank password keeps the stored one and a blank username clears them. The connection test does a real GET /api/version and, on 401/403, logs in and retries with a bearer token, returning stable reason codes and latency rather than the address or password. Exactly one server stays active, and a URL change resets the version, error and in-process sync state. Preferences reuse the existing live layout and player mode/rate keys so Settings, Live and the player share one source, with new keys for mute, default camera and hover preview. Retention lives in the settings table (no migration), defaults to 180 days and is clamped to 7-3650. The orchestrator additionally fixed two cross-cutting bugs the agent could not reach: camera friendly_name/enabled are no longer overwritten by the 60s catalogue refresh, and the grid now reads the hover-preview preference instead of a constant.",
+  "limitations": "Retention is a stored preference, not an enforced prune: nothing deletes old metadata yet. A base URL change does not invalidate the process-global Frigate client built from FRIGATE_URL, so media and coverage keep using the deploy-time target until restart while the worker uses the saved row. Audit is a structured log line rather than a table, since a migration was out of scope. Mute and the default camera are persisted but no page consumes them yet. Muting deliberately overrides a Frigate-side camera disable for cameras that already exist locally. A real NULL-timestamp bug was found and fixed: an adopted server row had null timestamps and any model read failed with a 500.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"]
+  ]
+}

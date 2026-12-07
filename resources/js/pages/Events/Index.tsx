@@ -33,7 +33,8 @@ import {
     type StreamedEvent,
 } from '../../lib/events-store';
 import { LruCache } from '../../lib/lru';
-import { HOVER_PREVIEW_ENABLED, HOVER_PREVIEW_WARNING } from '../../lib/thumbnails';
+import { readHoverPreview } from '../../lib/settings';
+import { HOVER_PREVIEW_WARNING } from '../../lib/thumbnails';
 
 import EventGrid from './EventGrid';
 import FilterBar from './FilterBar';
@@ -298,6 +299,9 @@ export function mergeFeedEvents(
 }
 
 export default function Index(props: EventsPageProps) {
+    // The Settings page owns this preference; reading it on mount is enough because a change there
+    // is followed by a navigation back here.
+    const [hoverPreview] = createSignal(readHoverPreview(typeof window === 'undefined' ? null : window.localStorage));
     const [draft, setDraft] = createSignal<FilterDraft>(draftFromFilters(props.filters));
     const firstPageKey = filtersKey(props.filters);
     const initialPages = props.firstPage ? cachedPages(props.filters, props.firstPage) : [];
@@ -602,7 +606,7 @@ export default function Index(props: EventsPageProps) {
                     onReset={reset}
                 />
 
-                <Show when={HOVER_PREVIEW_ENABLED}>
+                <Show when={hoverPreview()}>
                     <div
                         class="flex flex-wrap items-center gap-2 rounded-panel border border-warning/40 bg-warning/8 px-3 py-2"
                         role="status"
@@ -653,7 +657,7 @@ export default function Index(props: EventsPageProps) {
                     >
                         <EventGrid
                             items={items()}
-                            hoverPreview={HOVER_PREVIEW_ENABLED}
+                            hoverPreview={hoverPreview()}
                             thumbnailTick={stream.thumbnailTick()}
                         />
                     </Show>

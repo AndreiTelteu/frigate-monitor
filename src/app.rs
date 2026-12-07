@@ -3,7 +3,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::time::ToSpan;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, example_middleware, request_metrics};
 use crate::models::User;
 use crate::routes;
 use crate::sync::worker;
@@ -22,6 +22,10 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            // Timing every request feeds `/metrics` and installs the correlation ID the Frigate
+            // client forwards, so it is global: the JSON feed and the page routes both need it.
+            middleware.append(request_metrics);
+
             // nginx forwards the JWT byte for byte to Frigate, so this one cookie stays plaintext;
             // every other cookie remains encrypted.
             middleware.replace(laravel::cookie::EncryptCookies::except(["frigate_token"]));

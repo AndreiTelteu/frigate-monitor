@@ -24,6 +24,7 @@ use serde::Serialize;
 use crate::frigate;
 use crate::models::{Camera, event};
 use crate::player::{self, Gap, Range, Source, Timeline};
+use crate::telemetry::metrics;
 
 /// Five minutes: a calendar does not need per-request freshness, and a day boundary is not a
 /// second-long event.
@@ -166,14 +167,20 @@ async fn recordings_summary(zone: &str) -> Vec<String> {
     let mut cache_available = true;
 
     match tokio::time::timeout(CACHE_OPERATION_TIMEOUT, cache::get::<Vec<String>>(&key)).await {
-        Ok(Ok(Some(days))) => return days,
-        Ok(Ok(None)) => {}
+        Ok(Ok(Some(days))) => {
+            metrics::cache_lookup("recordings_summary", "hit");
+
+            return days;
+        }
+        Ok(Ok(None)) => metrics::cache_lookup("recordings_summary", "miss"),
         Ok(Err(error)) => {
             cache_available = false;
+            metrics::cache_lookup("recordings_summary", "error");
             tracing::debug!(%error, "the recordings summary cache is unavailable; fetching");
         }
         Err(_) => {
             cache_available = false;
+            metrics::cache_lookup("recordings_summary", "error");
             tracing::debug!("the recordings summary cache timed out; fetching");
         }
     }

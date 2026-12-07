@@ -1,0 +1,12 @@
+{
+  "id": "032",
+  "criteriaSatisfied": true,
+  "result": "src/telemetry holds a dependency-free counter and summary registry that renders Prometheus text with bounded cardinality - route patterns, endpoint classes, server id and camera name, never an event id, query string, header or token - plus a correlation ID that reuses the framework's X-Request-Id inside a request and mints one per sync cycle, sent upstream to Frigate. Secret prints <redacted> and safe_path drops query and fragment. Logging is JSON by default when LOG_FORMAT is unset, honouring LOG_LEVEL and RUST_LOG. A global middleware records duration and status by route pattern, installs the correlation ID and logs unknown paths at debug through safe_path. GET /metrics sits behind the login and is disabled by default (METRICS_ENABLED=false answers 404), because it reveals camera counts, sync lag and internal timings and the deployment has no separate metrics token. The Frigate client sends X-Request-Id, measures per-call latency and counts outcomes by error kind; the worker logs per camera and counts cycles, rows and failures; the timeline cache counts hit, miss and error. A secret scan of the running server's stderr found zero occurrences of frigate_token, password, eyJ or super-secret.",
+  "limitations": "Metrics are per process: an in-memory registry with no aggregation across instances. METRICS_ENABLED and LOG_FORMAT are not documented in .env.example and deploy/nginx.conf has no location for /metrics, both outside the agent's file scope, so a production scrape needs that completion. Durations are summaries (_sum/_count) usable as rate or average; bucketed p95 would need histograms. No client-side counter was added. The full cargo test could not run in the shared checkout while another agent held the binary, but an identical source snapshot passed the whole suite and the lib and metrics targets pass in the repo.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "metrics"],
+    ["cargo", "test"]
+  ]
+}

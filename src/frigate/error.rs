@@ -45,6 +45,23 @@ impl Error {
     pub fn is_transient(&self) -> bool {
         matches!(self, Self::Upstream(status) if *status >= 500) || matches!(self, Self::Timeout | Self::Network(_))
     }
+
+    /// A stable, low-cardinality name for logs and metric labels.
+    ///
+    /// This is deliberately not the message: messages may quote a URL, and a metric label is
+    /// kept for the lifetime of the process.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Unauthorized => "unauthorized",
+            Self::Forbidden => "forbidden",
+            Self::NotFound => "not_found",
+            Self::Upstream(_) => "upstream",
+            Self::Timeout => "timeout",
+            Self::Network(_) => "network",
+            Self::Decode(_) => "decode",
+            Self::Invalid(_) => "invalid",
+        }
+    }
 }
 
 #[cfg(test)]

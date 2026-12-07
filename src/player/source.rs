@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::frigate::{Coverage, Error, FrigateClient, TimelineClip};
 use crate::player::playlist::{self, Stream};
 use crate::player::timeline::{self, Range, Source, Timeline, Window};
+use crate::telemetry::metrics;
 
 /// Derived timelines change on the recording cadence, not per request; ten seconds is enough to
 /// collapse a page's burst of calls without making the sync lag visible.
@@ -158,14 +159,20 @@ where
     let mut cache_available = true;
 
     match tokio::time::timeout(CACHE_OPERATION_TIMEOUT, cache::get::<T>(key)).await {
-        Ok(Ok(Some(value))) => return Ok(value),
-        Ok(Ok(None)) => {}
+        Ok(Ok(Some(value))) => {
+            metrics::cache_lookup("player_timeline", "hit");
+
+            return Ok(value);
+        }
+        Ok(Ok(None)) => metrics::cache_lookup("player_timeline", "miss"),
         Ok(Err(error)) => {
             cache_available = false;
+            metrics::cache_lookup("player_timeline", "error");
             tracing::debug!(%error, key, "the timeline cache is unavailable; computing");
         }
         Err(_) => {
             cache_available = false;
+            metrics::cache_lookup("player_timeline", "error");
             tracing::debug!(key, "the timeline cache timed out; computing");
         }
     }

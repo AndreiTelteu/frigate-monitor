@@ -3,7 +3,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
-use crate::http::handlers::{api, auth, events, live, timeline};
+use crate::http::handlers::{api, auth, events, live, metrics, settings, timeline};
 
 pub fn routes(route: &mut Router) {
     route.get("/login", auth::show_login);
@@ -21,8 +21,12 @@ pub fn routes(route: &mut Router) {
         route.get("/timeline", timeline::index);
         route.get("/live", live::index);
 
-        // Placeholder so the primary navigation never 404s; the page ships with PBI 025.
-        route.inertia("/settings", "Settings/Index");
+        route.get("/settings", settings::index);
+        route.post("/settings/server", settings::servers::update);
+        route.post("/settings/server/test", settings::server_tests::store);
+        route.post("/settings/cameras/{camera}", settings::cameras::update);
+        route.post("/settings/cache", settings::cache::update);
+        route.post("/settings/sync", settings::sync_runs::store);
 
         route.get("/_design", design_reference);
 
@@ -33,10 +37,14 @@ pub fn routes(route: &mut Router) {
         route.get("/api/version", api::version);
         route.get("/api/events", api::events::index);
         route.get("/api/events/{event}/playback", api::playback::show);
+        route.get("/api/events/{event}/export", api::export::show);
         route.get("/api/live/cameras", api::live::index);
         route.get("/api/timeline", api::timeline::index);
         route.get("/api/health", api::health::show);
         route.get("/api/stream", api::stream::index);
+
+        // Off unless `METRICS_ENABLED=true`; see the handler for why it stays behind the login.
+        route.get("/metrics", metrics::show);
     });
 
     route

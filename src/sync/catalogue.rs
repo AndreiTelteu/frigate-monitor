@@ -43,19 +43,14 @@ pub async fn refresh(client: &FrigateClient, server_id: u64) -> Result<usize> {
         .collect();
 
     if !rows.is_empty() {
+        // `friendly_name` and `enabled` are deliberately absent from the update set: once a camera
+        // exists, the Settings page owns those two columns. Refreshing the config every 60 s used to
+        // silently revert a rename or a hide the user had just saved.
         db::table("cameras")
             .upsert(
                 rows,
                 ["server_id", "name"],
-                [
-                    "friendly_name",
-                    "enabled",
-                    "width",
-                    "height",
-                    "zones",
-                    "labels",
-                    "updated_at",
-                ],
+                ["width", "height", "zones", "labels", "updated_at"],
             )
             .await?;
     }

@@ -93,4 +93,13 @@ impl Error {
     pub fn is_unreachable(&self) -> bool {
         matches!(self, Self::Frigate(error) if error.is_transient())
     }
+
+    /// A stable class for logs and metric labels, never the message.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Frigate(error) => error.kind(),
+            Self::Database(_) => "database",
+            Self::Data(_) => "data",
+        }
+    }
 }

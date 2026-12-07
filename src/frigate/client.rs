@@ -21,7 +21,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{AUTHORIZATION, COOKIE, HeaderValue};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
@@ -32,6 +32,7 @@ use crate::frigate::models::{
     Coverage, Event, EventContext, EventList, FrigateConfig, Go2rtcStream, RecordingSegment, TimeRange, Version,
     VodMapping,
 };
+use crate::telemetry::{correlation, metrics, redaction::Secret};
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -307,8 +308,8 @@ impl fmt::Debug for Auth {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Auth")
-            .field("bearer", &self.bearer.as_ref().map(|_| "<redacted>"))
-            .field("cookie", &self.cookie.as_ref().map(|_| "<redacted>"))
+            .field("bearer", &self.bearer.as_ref().map(|_| Secret))
+            .field("cookie", &self.cookie.as_ref().map(|_| Secret))
             .finish()
     }
 }
@@ -406,7 +407,7 @@ impl FrigateClient {
     /// `GET /api/version`. The body is plain text, not JSON.
     pub async fn version(&self) -> Result<Version, Error> {
         let url = self.url("/api/version");
-        let response = self.execute(|| self.http.get(&url)).await?;
+        let response = self.execute("/api/version", || self.http.get(&url)).await?;
         let body = response.text().await.map_err(decode_transport_error)?;
         let raw = body.trim();
 
@@ -549,7 +550,7 @@ impl FrigateClient {
     pub async fn vod_playlist(&self, path: &str) -> Result<String, Error> {
         let path = vod_path(path)?;
         let url = self.url(path);
-        let response = self.execute(|| self.http.get(&url)).await?;
+        let response = self.execute(path, || self.http.get(&url)).await?;
 
         response.text().await.map_err(decode_transport_error)
     }
@@ -603,7 +604,7 @@ impl FrigateClient {
         let url = self.url(path);
 
         let response = self
-            .execute(|| {
+            .execute(path, || {
                 let request = self.http.get(&url);
 
                 if query.is_empty() {
@@ -625,11 +626,38 @@ impl FrigateClient {
     }
 
     /// Sends a request, retrying 5xx and timeouts with exponential backoff plus jitter.
-    async fn execute(&self, build: impl Fn() -> RequestBuilder) -> Result<Response, Error> {
+    ///
+    /// One logical call is one measurement: the retries inside it are not separate series, so a
+    /// flaky upstream shows up as a long duration plus a non-`ok` outcome rather than a burst.
+    async fn execute(&self, path: &str, build: impl Fn() -> RequestBuilder) -> Result<Response, Error> {
+        let started = Instant::now();
+        let result = self.send_with_retries(&build).await;
+
+        let outcome = match &result {
+            Ok(_) => "ok",
+            Err(error) => error.kind(),
+        };
+
+        metrics::upstream_request(metrics::upstream_label(path), outcome, started.elapsed());
+
+        if let Err(error) = &result {
+            metrics::error(&format!("frigate_{}", error.kind()));
+        }
+
+        result
+    }
+
+    async fn send_with_retries(&self, build: &impl Fn() -> RequestBuilder) -> Result<Response, Error> {
         let mut retries = 0;
 
         loop {
-            match self.auth.apply(build()).send().await {
+            let request = self.auth.apply(build());
+            let request = match correlation::current() {
+                Some(id) => request.header(correlation::HEADER, id.as_ref()),
+                None => request,
+            };
+
+            match request.send().await {
                 Ok(response) => match response.status() {
                     StatusCode::UNAUTHORIZED => return Err(Error::Unauthorized),
                     StatusCode::FORBIDDEN => return Err(Error::Forbidden),

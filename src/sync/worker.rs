@@ -10,10 +10,12 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use laravel::db::{self, FromRow, col, values};
+use tracing::Instrument;
 
 use crate::frigate::{self, ClientConfig, FrigateClient};
 use crate::models::sync_cursor;
 use crate::sync::{Error, Result, backfill, catalogue, incremental, leadership, state};
+use crate::telemetry::{correlation, metrics};
 
 /// How often a cycle runs, matching the 15 s incremental poll.
 pub const CYCLE_INTERVAL_SECONDS: i64 = 15;
@@ -157,6 +159,19 @@ pub enum Outcome {
     BackingOff,
 }
 
+impl Outcome {
+    /// The label used in logs and `frigate_monitor_sync_cycles_total`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Synced => "synced",
+            Self::Partial => "partial",
+            Self::Failed => "failed",
+            Self::SkippedByLeader => "skipped_by_leader",
+            Self::BackingOff => "backing_off",
+        }
+    }
+}
+
 /// The result of one cycle, for the caller and for the logs.
 #[derive(Debug, Default, Clone)]
 pub struct CycleReport {
@@ -230,6 +245,7 @@ pub async fn cycle(
 
             tracing::warn!(
                 server_id = server.id,
+                outcome = report.outcome.as_str(),
                 rows = report.rows,
                 duration_ms = report.duration_ms,
                 error = %error,
@@ -245,6 +261,7 @@ pub async fn cycle(
 
             tracing::info!(
                 server_id = server.id,
+                outcome = report.outcome.as_str(),
                 cameras = report.cameras,
                 failed = report.failed_cameras.len(),
                 rows = report.rows,
@@ -306,18 +323,39 @@ async fn drive(
     report.cameras = cameras.len();
 
     for camera in &cameras {
+        let started = Instant::now();
+
         match sync_camera(server.id, client, camera, now, options, reconcile).await {
             Ok((rows, bootstrapped)) => {
+                let duration_ms = started.elapsed().as_millis() as u64;
+
                 report.rows += rows;
 
                 if bootstrapped {
                     report.bootstrapped.push(camera.clone());
                 }
+
+                metrics::sync_rows(server.id, camera, rows);
+
+                tracing::info!(
+                    server_id = server.id,
+                    camera,
+                    rows,
+                    bootstrapped,
+                    duration_ms,
+                    "camera sync finished"
+                );
             }
             Err(error) => {
+                let duration_ms = started.elapsed().as_millis() as u64;
+
+                metrics::sync_failure(server.id, camera, error.kind());
+
                 tracing::warn!(
                     server_id = server.id,
                     camera,
+                    kind = error.kind(),
+                    duration_ms,
                     error = %error,
                     "camera sync failed; carrying on with the other cameras"
                 );
@@ -422,9 +460,25 @@ pub async fn run_cycle_with(options: &Options) -> laravel::Result<()> {
 
         let mut cadence = cadence_for(server.id);
 
-        if let Err(error) = cycle(&server, &client, &mut cadence, options, health, now).await {
-            tracing::error!(server_id = server.id, error = %error, "sync cycle could not run");
-            continue;
+        // A tick has no request to inherit an ID from, so it mints one: every line inside the
+        // cycle (and the `X-Request-Id` the Frigate client sends) can be grepped by it.
+        let id = correlation::generate();
+        let cycle_id = id.as_ref().to_owned();
+        let span = tracing::info_span!("sync", correlation_id = %cycle_id, server_id = server.id);
+
+        let result = correlation::scoped(
+            id,
+            cycle(&server, &client, &mut cadence, options, health, now).instrument(span),
+        )
+        .await;
+
+        match result {
+            Ok(report) => metrics::sync_cycle(report.outcome.as_str()),
+            Err(error) => {
+                metrics::error("sync");
+                tracing::error!(server_id = server.id, error = %error, "sync cycle could not run");
+                continue;
+            }
         }
 
         store_cadence(server.id, cadence);

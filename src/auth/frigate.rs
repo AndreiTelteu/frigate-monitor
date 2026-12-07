@@ -6,7 +6,7 @@
 //! When auth is off — or credentials aren't configured — the whole step is skipped and the local
 //! session works on its own, which is the documented LAN fallback.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use laravel::cookie::{Cookie, SameSite};
 use reqwest::header::{HeaderMap, SET_COOKIE};
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{FRIGATE_COOKIE, FRIGATE_COOKIE_PATH};
 use crate::models::FrigateServer;
+use crate::telemetry::{correlation, metrics, redaction::Secret};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
@@ -35,7 +36,7 @@ pub enum LoginOutcome {
 impl std::fmt::Debug for LoginOutcome {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Token(_) => formatter.write_str("Token([redacted])"),
+            Self::Token(_) => write!(formatter, "Token({Secret})"),
             Self::Skipped(reason) => formatter.debug_tuple("Skipped").field(reason).finish(),
             Self::Rejected => formatter.write_str("Rejected"),
             Self::Unavailable => formatter.write_str("Unavailable"),
@@ -126,32 +127,45 @@ async fn post_login(client: &reqwest::Client, server: &FrigateServer, user: &str
         return LoginOutcome::Unavailable;
     };
 
-    let response = client
+    let started = Instant::now();
+    let mut request = client
         .post(format!("{base}/api/login"))
-        .json(&json!({ "user": user, "password": password }))
-        .send()
-        .await;
+        .json(&json!({ "user": user, "password": password }));
 
-    let Ok(response) = response else {
-        return LoginOutcome::Unavailable;
+    if let Some(id) = correlation::current() {
+        request = request.header(correlation::HEADER, id.as_ref());
+    }
+
+    let outcome = match request.send().await {
+        Ok(response) => match response.status().as_u16() {
+            200 => {
+                let headers = response.headers().clone();
+                let body = response.text().await.unwrap_or_default();
+
+                match token_from_headers(&headers).or_else(|| token_from_body(&body)) {
+                    Some(token) => LoginOutcome::Token(token),
+                    // A 200 without a JWT means this build doesn't issue one (auth effectively off).
+                    None => LoginOutcome::Skipped(SkipReason::AuthDisabled),
+                }
+            }
+            401 | 403 => LoginOutcome::Rejected,
+            // No login route at all: auth is disabled on this build.
+            404 | 405 => LoginOutcome::Skipped(SkipReason::AuthDisabled),
+            _ => LoginOutcome::Unavailable,
+        },
+        Err(_) => LoginOutcome::Unavailable,
     };
 
-    match response.status().as_u16() {
-        200 => {
-            let headers = response.headers().clone();
-            let body = response.text().await.unwrap_or_default();
+    let result = match &outcome {
+        LoginOutcome::Token(_) => "ok",
+        LoginOutcome::Skipped(_) => "skipped",
+        LoginOutcome::Rejected => "rejected",
+        LoginOutcome::Unavailable => "unavailable",
+    };
 
-            match token_from_headers(&headers).or_else(|| token_from_body(&body)) {
-                Some(token) => LoginOutcome::Token(token),
-                // A 200 without a JWT means this build doesn't issue one (auth effectively off).
-                None => LoginOutcome::Skipped(SkipReason::AuthDisabled),
-            }
-        }
-        401 | 403 => LoginOutcome::Rejected,
-        // No login route at all: auth is disabled on this build.
-        404 | 405 => LoginOutcome::Skipped(SkipReason::AuthDisabled),
-        _ => LoginOutcome::Unavailable,
-    }
+    metrics::upstream_request("/api/login", result, started.elapsed());
+
+    outcome
 }
 
 fn client(server: &FrigateServer) -> Option<reqwest::Client> {

@@ -1,0 +1,13 @@
+{
+  "id": "030",
+  "criteriaSatisfied": true,
+  "result": "Export is a versioned JSON document downloaded as an attachment, built only from local data: event metadata, notes, tags and a relative event link. It deliberately excludes server_id, base URLs, HLS and proxy paths, the clip URL, hosts and tokens, while keeping Frigate's per-detection data because that is event metadata rather than infrastructure. Download names are sanitised on both sides - Rust for Content-Disposition, TypeScript for the browser name - keeping only [A-Za-z0-9_-], capped, with a fallback, and proven against ../evil/..\\cam. Share links carry position but no credentials: the page consumes at once as the initial startPosition, so later Prev/Next or range switches do not drag the user back. The app session is still required but no Frigate account or token is, because media stays behind the proxy. The clip URL is unchanged, its download name became camera_epoch.mp4, and the UI now states that it is a chunked remux for saving rather than seeking.",
+  "limitations": "No Playwright spec exists in this repo, so the full round trip (copy link at a position, open in a new tab, land on that moment, download with the right name, confirm the file cannot be seeked) is covered by unit and HTTP tests only. EventGrid was left untouched because cards are already anchors and a nested link or button would be invalid markup; the affordances live on the detail page where the position exists. The clip was checked with HEAD rather than GET, since a GET would trigger a full ffmpeg remux just to prove a header. The export includes Frigate's raw data, so sharing the file shares plates and scores with it - intended, but worth knowing.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "export"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"]
+  ]
+}

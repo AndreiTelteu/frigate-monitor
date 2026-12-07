@@ -3,7 +3,7 @@ pub mod event;
 mod event_note;
 mod saved_view;
 mod server;
-mod setting;
+pub mod setting;
 pub mod sync_cursor;
 pub mod tag;
 mod user;

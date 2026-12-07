@@ -20,8 +20,10 @@ pub struct FrigateServer {
     pub is_active: bool,
     pub last_synced_at: Option<Timestamp>,
     pub last_error: Option<String>,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
+    /// Nullable on purpose: the worker adopts `FRIGATE_URL` with a raw table insert, which does not
+    /// set timestamps. A non-optional field would make every server read fail on that row.
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
 }
 
 /// The Frigate login the application keeps for `POST /api/login`.
