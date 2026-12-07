@@ -10,6 +10,7 @@
 # Regulile jocului:
 #   * nu face nimic dacă HEAD local e deja la fel cu upstream — deci „doar dacă găsește
 #     o versiune nouă" e chiar condiția de rulare;
+#   * rămâne pe un branch: un HEAD detașat n-are upstream, iar următoarea rulare ar muri;
 #   * imaginea curentă e etichetată `previous` înainte de rebuild;
 #   * dacă stack-ul nu e sănătos după update, revine la commit-ul și imaginea anterioară;
 #   * orice eșec se vede în log și lasă sistemul în starea de dinainte.
@@ -39,9 +40,14 @@ healthy() {
     return 1
 }
 
+# Un checkout detașat nu are upstream: îl readucem pe branch înainte de orice comparație.
+if [ "$(git rev-parse --abbrev-ref HEAD)" = "HEAD" ]; then
+    git checkout --quiet main
+fi
+
 git fetch --quiet origin
 local_rev="$(git rev-parse HEAD)"
-remote_rev="$(git rev-parse '@{u}')"
+remote_rev="$(git rev-parse origin/main)"
 
 if [ "$local_rev" = "$remote_rev" ]; then
     if [ "${1:-}" = "--check" ]; then
@@ -69,7 +75,7 @@ fi
 
 rollback() {
     echo "$(date -Is) update: ROLLBACK la ${local_rev:0:8}" >&2
-    git checkout --quiet "$local_rev"
+    git reset --hard --quiet "$local_rev"
     if [ "$had_previous" -eq 1 ]; then
         docker tag "${IMAGE%:*}:previous" "$IMAGE"
     fi
@@ -78,7 +84,9 @@ rollback() {
     exit 1
 }
 
-git checkout --quiet "$remote_rev"
+# `merge --ff-only`, nu `checkout <sha>`: altfel HEAD se detașează și următoarea rulare
+# nu mai are upstream cu care să se compare.
+git merge --ff-only --quiet "$remote_rev"
 
 if ! compose build app; then
     echo "$(date -Is) update: build eșuat" >&2
