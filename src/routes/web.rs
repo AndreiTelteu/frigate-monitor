@@ -3,7 +3,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
-use crate::http::handlers::{auth, events};
+use crate::http::handlers::{auth, events, timeline};
 
 pub fn routes(route: &mut Router) {
     route.get("/login", auth::show_login);
@@ -19,8 +19,9 @@ pub fn routes(route: &mut Router) {
         route.inertia("/events/{event}", "Events/Show");
         route.inertia("/about", "About");
 
+        route.get("/timeline", timeline::index);
+
         // Placeholders so the primary navigation never 404s; each page ships with its own PBI.
-        route.inertia("/timeline", "Timeline/Index");
         route.inertia("/live", "Live/Index");
         route.inertia("/settings", "Settings/Index");
 

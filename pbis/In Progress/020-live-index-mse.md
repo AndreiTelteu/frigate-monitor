@@ -1,10 +1,10 @@
 ---
 id: "020"
 title: "Live/Index: grilă + MSE prin video-rtc.js"
-status: "To Do"
+status: "In Progress"
 depends_on: ["002", "007"]
-owner: null
-started_at: null
+owner: "ui-020"
+started_at: "2026-12-07T07:31:18.329Z"
 completed_at: null
 phase: "4 — Live"
 estimate_days: 3

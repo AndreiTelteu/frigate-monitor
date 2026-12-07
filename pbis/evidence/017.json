@@ -1,0 +1,14 @@
+{
+  "id": "017",
+  "criteriaSatisfied": true,
+  "result": "GET /timeline renders Timeline/Index with camera, day, coverage, markers and recordingsSummary, reusing player::fetch_timeline instead of duplicating the derivation. The default day is today, falling back to the latest recorded day, and the recordings summary is cached for 300s because a calendar does not need a 10s TTL; a Frigate failure yields empty coverage plus an error prop rather than a 500. The page has a camera selector, a day navigator built from the summary, a day timeline with green spans and hatched gaps from unavailable (including day-edge gaps), markers coloured strictly through lib/labels.ts with width equal to duration and a tooltip of time, label and duration, day-to-hour zoom by clicking the track or an hour cell, and a real empty state when a day has no recordings. Positions come from epoch seconds with clamping, so a marker starting before the window renders at left 0 with its visible width. Verified live: 5 markers, 24 hour cells, 19 spans, 18 gaps, a 2px marker for a 0.47s event, click through to /events/:id?at=..., back to the timeline, and hour zoom reducing spans from 19 to 1.",
+  "limitations": "Cold loading a day takes roughly 9-19 seconds because player::fetch_timeline derives the twelve two-hour windows sequentially, each with recordings and playlist calls to the NVR; the 10s cache hides it on reload but the first visit is unpleasant. Parallelising the windows with bounded concurrency is the obvious fix and is outside this PBI. Events/Show ignores the at parameter the timeline link sends, so a click seeks to the marker start rather than the exact instant. No Playwright spec is committed, so the browser check ran from a temp directory. There is no live playhead on the timeline yet, which would need requestAnimationFrame over the playback position.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"]
+  ]
+}

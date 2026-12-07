@@ -1,13 +1,19 @@
-import ComingSoon from '../../components/ComingSoon';
 import AppLayout from '../../layouts/AppLayout';
 
-export default function Index() {
+import TimelineView, { type TimelinePageProps } from './TimelineView';
+
+export default function Index(props: TimelinePageProps) {
     return (
         <AppLayout>
-            <ComingSoon
-                pbi="PBI 017"
-                title="Timeline"
-                description="A continuous per-camera timeline with event markers and exact seek. It depends on the coverage API and the merged-interval library from PBI 014."
+            <TimelineView
+                camera={props.camera}
+                day={props.day}
+                coverage={props.coverage}
+                markers={props.markers}
+                recordingsSummary={props.recordingsSummary}
+                cameras={props.cameras}
+                selectedEvent={props.selectedEvent}
+                error={props.error}
             />
         </AppLayout>
     );
