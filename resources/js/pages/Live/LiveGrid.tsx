@@ -1,12 +1,13 @@
 /**
  * The Live page body: layout controls, the max-4 stream queue and the tiles.
  *
- * The queue is a pure function of the order cameras became visible (`selectLiveStreams`), so a
- * fifth tile never opens a fifth WebSocket: the camera that has been visible longest is evicted
- * and its tile says so.
+ * The queue is a pure function of what the viewport shows and how much of each tile it shows
+ * (`selectLiveStreams`), so a fifth tile never opens a fifth WebSocket: the least visible tile is
+ * evicted and its tile says so. A hidden tab detaches every player — no WebSocket, no snapshot
+ * tick — and the visible tiles restart when the tab comes back.
  */
 
-import { For, Show, createEffect, createMemo, createSignal, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
@@ -26,6 +27,7 @@ import {
     type LiveGo2rtcStatus,
     type LiveLatencyMode,
     type LiveLayout,
+    type LiveVisibility,
 } from '../../lib/live';
 
 import LiveTile from './LiveTile';
@@ -44,8 +46,9 @@ export type LivePageProps = {
 
 export default function LiveGrid(props: LivePageProps) {
     const [layout, setLayout] = createSignal<LiveLayout>(parseLayout(props.layout));
-    const [visible, setVisible] = createSignal<string[]>([]);
+    const [visible, setVisible] = createSignal<LiveVisibility[]>([]);
     const [audio, setAudio] = createSignal<string | null>(null);
+    const [pageVisible, setPageVisible] = createSignal(true);
 
     // The server only knows the default; the stored choice wins on the client (PBI 025 moves it to
     // settings, which is also why a missing `localStorage` is not an error here).
@@ -55,6 +58,16 @@ export default function LiveGrid(props: LivePageProps) {
         if (stored !== layout()) {
             setLayout(stored);
         }
+
+        // A background tab must not hold four MSE streams. The tiles stop on `paused` (detach +
+        // close the WebSocket) rather than relying on the vendor element's own pause, and the
+        // visibility entry stays intact so the same tiles come back on return.
+        setPageVisible(!document.hidden);
+
+        const onVisibilityChange = () => setPageVisible(!document.hidden);
+
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        onCleanup(() => document.removeEventListener('visibilitychange', onVisibilityChange));
     });
 
     const chooseLayout = (next: LiveLayout) => {
@@ -63,6 +76,8 @@ export default function LiveGrid(props: LivePageProps) {
     };
 
     const active = createMemo(() => selectLiveStreams(visible(), MAX_LIVE_STREAMS));
+
+    const isVisible = (camera: string) => visible().some((entry) => entry.camera === camera);
 
     const streamsFor = (camera: LiveCamera): LiveCameraStreams =>
         props.streams?.[camera.name] ?? { main: camera.name, sub: null };
@@ -76,7 +91,7 @@ export default function LiveGrid(props: LivePageProps) {
         }
     });
 
-    let pendingVisibility = new Map<string, boolean>();
+    let pendingVisibility = new Map<string, { shown: boolean; ratio: number }>();
     let flushScheduled = false;
 
     const flushVisibility = () => {
@@ -91,21 +106,33 @@ export default function LiveGrid(props: LivePageProps) {
 
         setVisible((current) => {
             let next = current;
+            let changed = false;
 
-            for (const [camera, shown] of pending) {
+            for (const [camera, { shown, ratio }] of pending) {
+                const index = next.findIndex((entry) => entry.camera === camera);
+
                 if (shown) {
-                    next = next.includes(camera) ? next : [...next, camera];
-                } else {
-                    next = next.filter((entry) => entry !== camera);
+                    if (index === -1) {
+                        next = [...next, { camera, ratio }];
+                        changed = true;
+                    } else if (next[index].ratio !== ratio) {
+                        // A tile that became less visible loses its slot to a better-placed one,
+                        // so the ratio has to travel with the queue decision.
+                        next = next.map((entry, at) => (at === index ? { camera, ratio } : entry));
+                        changed = true;
+                    }
+                } else if (index !== -1) {
+                    next = next.filter((entry) => entry.camera !== camera);
+                    changed = true;
                 }
             }
 
-            return next;
+            return changed ? next : current;
         });
     };
 
-    const setCameraVisible = (camera: string, shown: boolean) => {
-        pendingVisibility.set(camera, shown);
+    const setCameraVisible = (camera: string, shown: boolean, ratio: number) => {
+        pendingVisibility.set(camera, { shown, ratio: Math.min(1, Math.max(0, ratio)) });
 
         if (!flushScheduled) {
             flushScheduled = true;
@@ -118,6 +145,11 @@ export default function LiveGrid(props: LivePageProps) {
 
     const summary = createMemo(() => {
         const { active: streaming, queued } = active();
+        const paused = !pageVisible();
+
+        if (paused) {
+            return `${props.cameras.length} cameras · paused while the tab is hidden`;
+        }
 
         return queued.length > 0
             ? `${props.cameras.length} cameras · ${streaming.length} streaming · ${queued.length} queued`
@@ -180,10 +212,13 @@ export default function LiveGrid(props: LivePageProps) {
                                 codecs={props.codecs ?? {}}
                                 latencyMode={props.latencyMode}
                                 active={active().active.includes(camera.name)}
-                                queued={!active().active.includes(camera.name) && visible().includes(camera.name)}
+                                queued={!active().active.includes(camera.name) && isVisible(camera.name)}
+                                paused={!pageVisible()}
                                 audio={audio() === camera.name}
                                 onAudioChange={(enabled) => setAudio(enabled ? camera.name : null)}
-                                onVisibleChange={(shown) => setCameraVisible(camera.name, shown)}
+                                onVisibleChange={(shown, ratio) =>
+                                    setCameraVisible(camera.name, shown, ratio)
+                                }
                                 createPlayer={props.createPlayer}
                             />
                         )}
@@ -193,8 +228,9 @@ export default function LiveGrid(props: LivePageProps) {
 
             <p class="text-2xs text-fg-subtle">
                 Tiles start when they scroll into view; at most {MAX_LIVE_STREAMS} streams run at
-                once. Only one tile plays audio — unmuting another moves the lane. Double-click a
-                tile for fullscreen.
+                once, and the least visible tile gives up its slot first. Only one tile plays audio —
+                unmuting another moves the lane. A hidden tab stops every stream and restarts the
+                visible ones on return. Double-click a tile for fullscreen.
             </p>
         </section>
     );

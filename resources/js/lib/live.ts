@@ -22,6 +22,9 @@ export const MAX_LIVE_STREAMS = 4;
 export const RETRY_BASE_MS = 1_000;
 export const RETRY_MAX_MS = 30_000;
 
+/** The reconnect delay is spread by this fraction, so tiles never open their sockets in lockstep. */
+export const RETRY_JITTER = 0.2;
+
 /** Failed starts before the tile stops retrying by itself and waits for a click. */
 export const MAX_LIVE_RETRIES = 5;
 
@@ -86,31 +89,105 @@ export function storeLayout(storage: Pick<Storage, 'setItem'> | null | undefined
 }
 
 /**
+ * One entry of the visibility set the grid keeps: how much of the tile the viewport shows.
+ *
+ * `IntersectionObserver` reports a ratio per tile, so "the five visible cameras" is not enough to
+ * decide which four stream — a tile barely peeking in from the bottom must not evict one that fills
+ * the screen.
+ */
+export type LiveVisibility = {
+    camera: string;
+    /** `IntersectionObserver.intersectionRatio`, 0–1. */
+    ratio: number;
+};
+
+/**
  * Splits the visible cameras into streamed tiles and queued ones.
  *
- * `visible` is ordered by the moment each camera became visible (oldest first). The most recently
- * visible `limit` cameras keep their stream, the oldest are evicted — so scrolling into a new row
- * frees the row that left the viewport instead of the one under the cursor.
+ * The most visible `limit` cameras keep their stream. A bare camera name counts as fully visible,
+ * which keeps the queue callable with plain names; ties keep the one that became visible last, so
+ * scrolling into a new row frees the row that left the viewport instead of the one under the cursor.
+ * Both lists come back in the order the cameras became visible.
  */
 export function selectLiveStreams(
-    visible: readonly string[],
+    visible: readonly (string | LiveVisibility)[],
     limit: number = MAX_LIVE_STREAMS,
 ): { active: string[]; queued: string[] } {
-    const unique = [...new Set(visible)];
-    const split = Math.max(0, unique.length - Math.max(0, limit));
+    const ranked = new Map<string, { camera: string; ratio: number; order: number }>();
 
-    return { active: unique.slice(split), queued: unique.slice(0, split) };
+    visible.forEach((entry, order) => {
+        const camera = typeof entry === 'string' ? entry : entry.camera;
+        const ratio = typeof entry === 'string' ? 1 : Number.isFinite(entry.ratio) ? entry.ratio : 0;
+        const known = ranked.get(camera);
+
+        if (known) {
+            // A tile can be reported twice in one observer burst; keep the best look at it and the
+            // position where it first appeared.
+            known.ratio = Math.max(known.ratio, ratio);
+
+            return;
+        }
+
+        ranked.set(camera, { camera, ratio, order });
+    });
+
+    const byVisibility = [...ranked.values()].sort(
+        (a, b) => b.ratio - a.ratio || b.order - a.order,
+    );
+    const slot = Math.max(0, limit);
+    const kept = byVisibility.slice(0, slot).sort((a, b) => a.order - b.order);
+    const waiting = byVisibility.slice(slot).sort((a, b) => a.order - b.order);
+
+    return {
+        active: kept.map((entry) => entry.camera),
+        queued: waiting.map((entry) => entry.camera),
+    };
 }
 
-/** `attempt` is zero-based: 1 s, 2 s, 4 s, 8 s, 16 s, then 30 s. */
-export function retryDelay(attempt: number): number {
+/**
+ * Exponential backoff with jitter, capped: 1 s, 2 s, 4 s, 8 s, 16 s, then 30 s, each spread by
+ * ±20 %. `random` is injected so the schedule can be asserted; 0.5 gives the exact base delay.
+ */
+export function retryDelay(attempt: number, random: number = Math.random()): number {
     const exponent = Math.max(0, Math.floor(attempt));
+    const base = Math.min(RETRY_BASE_MS * 2 ** exponent, RETRY_MAX_MS);
+    const spread = Math.min(1, Math.max(0, Number.isFinite(random) ? random : 0.5));
+    const jittered = base * (1 - RETRY_JITTER + 2 * RETRY_JITTER * spread);
 
-    return Math.min(RETRY_BASE_MS * 2 ** exponent, RETRY_MAX_MS);
+    return Math.round(Math.min(jittered, RETRY_MAX_MS));
 }
 
 export function shouldRetry(failures: number): boolean {
     return failures <= MAX_LIVE_RETRIES;
+}
+
+/**
+ * A connection that lived this long was healthy: its next drop starts the backoff from scratch
+ * instead of inheriting the count of an earlier burst of failures.
+ */
+export const RECONNECT_STABLE_MS = 10_000;
+
+/**
+ * What to do when a live socket closes: `null` means give up and let the tile show its error, and
+ * otherwise the delay for the next attempt plus the count to carry into the following one.
+ *
+ * A stream that flaps every second escalates 1 s → 2 s → 4 s → 8 s → 16 s (jittered) and then
+ * stops, so a dead camera costs five attempts, not a reconnect loop. A stream that ran for
+ * `RECONNECT_STABLE_MS` before dropping starts again at 1 s — recovery stays fast for a blip.
+ */
+export function reconnectPlan(
+    attempts: number,
+    connectedMs: number,
+    random: number = Math.random(),
+): { attempts: number; delay: number } | null {
+    const stable = Number.isFinite(connectedMs) && connectedMs >= RECONNECT_STABLE_MS;
+    const carried = stable ? 0 : Math.max(0, Math.floor(Number.isFinite(attempts) ? attempts : 0));
+
+    if (!shouldRetry(carried + 1)) {
+        return null;
+    }
+
+    return { attempts: carried + 1, delay: retryDelay(carried, random) };
 }
 
 /** The go2rtc MSE WebSocket, always through the app's `/frigate` proxy. */
@@ -118,9 +195,20 @@ export function mseSocketUrl(stream: string): string {
     return `/frigate/live/mse/api/ws?src=${encodeURIComponent(stream)}`;
 }
 
-/** The full snapshot, used by the "snapshot" link (opens full size in a new tab). */
+/** The full snapshot, used by the "snapshot" action (opens full size in a new tab). */
 export function latestSnapshotUrl(camera: string): string {
     return `/frigate/api/${encodeURIComponent(camera)}/latest.webp`;
+}
+
+/**
+ * The camera's events page, newest first: the app's "open the last event" action.
+ *
+ * The Live props carry no event id, so the tile sends the viewer to the feed filtered to this
+ * camera and sorted by date descending — the newest event is the first card. The filter keys are
+ * the ones `lib/events.ts` builds, so the URL means the same thing to `Events/Index`.
+ */
+export function cameraEventsUrl(camera: string): string {
+    return `/events?cameras=${encodeURIComponent(camera)}`;
 }
 
 /**

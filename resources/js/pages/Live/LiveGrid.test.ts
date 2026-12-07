@@ -2,8 +2,9 @@
  * The grid's contract with the MSE client, with a fake client standing in for go2rtc.
  *
  * These tests never open a WebSocket: the factory is injected, so what is asserted is the lifecycle
- * — one player per active tile, destroy on unmount or eviction, no player for an invisible tile,
- * a single audio lane and a codec refusal that never reaches the network.
+ * — one player per active tile, destroy on unmount, eviction or a hidden tab, no player for an
+ * invisible tile, a single audio lane, a codec refusal that never reaches the network, and the
+ * retry that brings a failed tile back.
  *
  * The file is `.ts` on purpose: `@inertiajs/vite` globs `pages/**\/*.tsx` as pages, and a test
  * component must not end up in the production bundle.
@@ -60,9 +61,9 @@ function fakePlayers() {
 class StubObserver {
     static instances: StubObserver[] = [];
 
-    static emitAll(visible: (camera: string | undefined) => boolean) {
+    static emitAll(visibility: (camera: string | undefined) => boolean | number) {
         for (const observer of StubObserver.instances) {
-            observer.emit(visible);
+            observer.emit(visibility);
         }
     }
 
@@ -86,19 +87,36 @@ class StubObserver {
         return [];
     }
 
-    emit(visible: (camera: string | undefined) => boolean) {
-        const entries = this.targets.map(
-            (target) =>
-                ({
-                    target,
-                    isIntersecting: visible((target as HTMLElement).dataset.camera),
-                    intersectionRatio: 1,
-                    time: 0,
-                }) as IntersectionObserverEntry,
-        );
+    emit(visibility: (camera: string | undefined) => boolean | number) {
+        const entries = this.targets.map((target) => {
+            const value = visibility((target as HTMLElement).dataset.camera);
+            const ratio = typeof value === 'number' ? value : value ? 1 : 0;
+
+            return {
+                target,
+                isIntersecting: ratio > 0,
+                intersectionRatio: ratio,
+                time: 0,
+            } as IntersectionObserverEntry;
+        });
 
         this.callback(entries, this as unknown as IntersectionObserver);
     }
+}
+
+/** `document.hidden` is read-only in jsdom, so the test owns the two properties it reads. */
+function setTabHidden(hidden: boolean) {
+    Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => (hidden ? 'hidden' : 'visible'),
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+}
+
+function restoreTabVisibility() {
+    delete (document as unknown as { hidden?: boolean }).hidden;
+    delete (document as unknown as { visibilityState?: string }).visibilityState;
 }
 
 const originalObserver = globalThis.IntersectionObserver;
@@ -107,11 +125,14 @@ beforeEach(() => {
     StubObserver.instances = [];
     globalThis.IntersectionObserver = StubObserver as unknown as typeof IntersectionObserver;
     window.localStorage.clear();
+    restoreTabVisibility();
 });
 
 afterEach(() => {
     globalThis.IntersectionObserver = originalObserver;
+    restoreTabVisibility();
     vi.useRealTimers();
+    vi.restoreAllMocks();
 });
 
 function props(overrides: Partial<LivePageProps> = {}): LivePageProps {
@@ -305,5 +326,156 @@ describe('LiveGrid', () => {
         expect(
             screen.getByRole('button', { name: '2×2' }).getAttribute('aria-pressed'),
         ).toBe('false');
+    });
+
+    it('queues the least visible tile instead of the one that arrived first', async () => {
+        const names = ['c1', 'c2', 'c3', 'c4', 'c5'];
+        const { players } = mount({
+            cameras: names.map((name) => ({ name, friendlyName: null })),
+            streams: Object.fromEntries(names.map((name) => [name, { main: name, sub: null }])),
+            codecs: {},
+        });
+
+        StubObserver.emitAll((camera) => (camera === 'c5' ? 0.05 : 1));
+        await settle();
+
+        expect(players.map((player) => player.url)).toEqual([
+            '/frigate/live/mse/api/ws?src=c1',
+            '/frigate/live/mse/api/ws?src=c2',
+            '/frigate/live/mse/api/ws?src=c3',
+            '/frigate/live/mse/api/ws?src=c4',
+        ]);
+        expect(screen.getAllByText(/Queued —/)).toHaveLength(1);
+    });
+
+    it('stops every stream while the tab is hidden and restarts the visible ones', async () => {
+        const { players } = mount();
+
+        StubObserver.emitAll(() => true);
+        await settle();
+
+        expect(players).toHaveLength(2);
+
+        setTabHidden(true);
+        await settle();
+
+        // A hidden tab detaches the players — the socket is closed, not paused.
+        expect(players.every((player) => player.destroyed)).toBe(true);
+        expect(players).toHaveLength(2);
+        expect(screen.getAllByText(/Paused — the tab is hidden/)).toHaveLength(2);
+        expect(screen.getByText(/paused while the tab is hidden/)).toBeTruthy();
+
+        setTabHidden(false);
+        await settle();
+
+        expect(players).toHaveLength(4);
+        expect(players[2].url).toBe('/frigate/live/mse/api/ws?src=curte');
+        expect(players[3].url).toBe('/frigate/live/mse/api/ws?src=garden');
+        expect(players[2].destroyed).toBe(false);
+        expect(players[3].destroyed).toBe(false);
+    });
+
+    it('keeps the audio lane on the same camera across a hidden tab', async () => {
+        const { players } = mount();
+
+        StubObserver.emitAll(() => true);
+        await settle();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Unmute garden' }));
+        await settle();
+
+        setTabHidden(true);
+        await settle();
+        setTabHidden(false);
+        await settle();
+
+        // The reconnected tiles are muted by default; only the lane's owner comes back unmuted.
+        expect(players[2].muted).toBe(true);
+        expect(players[3].muted).toBe(false);
+    });
+
+    it('stops the snapshot fallback while the tab is hidden', async () => {
+        mount({
+            codecs: {
+                curte: { video: ['h265'], audio: [], h265: true },
+                garden: { video: ['h264'], audio: [], h265: false },
+            },
+        });
+
+        StubObserver.emitAll(() => true);
+        await settle();
+
+        expect(document.querySelector('img')?.getAttribute('src')).toMatch(
+            /^\/frigate\/api\/curte\/latest\.webp\?height=360&ts=\d+$/,
+        );
+
+        setTabHidden(true);
+        await settle();
+
+        expect(document.querySelector('img')).toBeNull();
+
+        setTabHidden(false);
+        await settle();
+
+        expect(document.querySelector('img')?.getAttribute('src')).toMatch(
+            /^\/frigate\/api\/curte\/latest\.webp\?height=360&ts=\d+$/,
+        );
+    });
+
+    it('reconnects a failed tile after the backoff and leaves its neighbour alone', async () => {
+        vi.useFakeTimers();
+
+        const { players } = mount();
+
+        StubObserver.emitAll(() => true);
+        await settle();
+
+        players[0].handlers.onError('go2rtc closed the socket');
+        await settle();
+
+        expect(players).toHaveLength(2);
+
+        vi.advanceTimersByTime(1_200);
+        await settle();
+
+        expect(players).toHaveLength(3);
+        expect(players[0].destroyed).toBe(true);
+        expect(players[2].url).toBe('/frigate/live/mse/api/ws?src=curte');
+        expect(players[1].destroyed).toBe(false);
+
+        // A retry that plays clears the error and the retry budget.
+        players[2].handlers.onPlaying();
+        await settle();
+
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('removes the visibility listener when the page unmounts', async () => {
+        const add = vi.spyOn(document, 'addEventListener');
+        const remove = vi.spyOn(document, 'removeEventListener');
+
+        const { unmount } = mount();
+        await settle();
+        unmount();
+
+        const added = add.mock.calls.filter(([type]) => type === 'visibilitychange');
+        const removed = remove.mock.calls.filter(([type]) => type === 'visibilitychange');
+
+        expect(added).toHaveLength(1);
+        expect(removed).toHaveLength(1);
+    });
+
+    it('offers the snapshot and the camera feed from the tile', async () => {
+        mount();
+        await settle();
+
+        expect(
+            screen
+                .getByRole('link', { name: 'Open the latest snapshot of Curte' })
+                .getAttribute('href'),
+        ).toBe('/frigate/api/curte/latest.webp');
+        expect(
+            screen.getByRole('link', { name: 'Open the last event of Curte' }).getAttribute('href'),
+        ).toBe('/events?cameras=curte');
     });
 });

@@ -1,5 +1,6 @@
-import { Link, usePage } from 'inertia-adapter-solid';
+import { Link, router, usePage } from 'inertia-adapter-solid';
 import {
+    For,
     Show as When,
     createEffect,
     createMemo,
@@ -17,23 +18,23 @@ import ErrorState from '../../components/ui/ErrorState';
 import Skeleton from '../../components/ui/Skeleton';
 import AppLayout from '../../layouts/AppLayout';
 
+import EventMeta from './EventMeta';
 import {
     eventIdFromUrl,
+    eventUrl,
     fetchRangeManifest,
     fetchReview,
     markerById,
     planNavigation,
     replaceEventUrl,
     seekOffset,
+    timelineUrl,
     type NavPlan,
     type RangeManifest,
     type ReviewMarker,
     type ReviewResponse,
+    type ShowPageProps,
 } from './detail';
-
-type Props = {
-    name?: string;
-};
 
 type LoadedManifest = RangeManifest & {
     /** The merged range this manifest covers; `-1` when the event falls back to its own playlist. */
@@ -45,12 +46,16 @@ type LoadedManifest = RangeManifest & {
 /** How long an idle prefetch may wait before it runs anyway. */
 const PREFETCH_TIMEOUT_MS = 2_000;
 
-function message(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
+const ACTION =
+    'inline-flex h-8 items-center justify-center gap-2 rounded-control border border-line-strong ' +
+    'bg-surface-raised px-2.5 text-xs font-medium whitespace-nowrap text-fg transition-colors ' +
+    'hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ' +
+    'focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
+
+const moment = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
 function formatMoment(epoch: number | null): string {
-    return epoch === null ? 'in progress' : new Date(epoch * 1000).toLocaleString();
+    return epoch === null ? 'in progress' : moment.format(new Date(epoch * 1000));
 }
 
 function formatDuration(seconds: number): string {
@@ -59,20 +64,39 @@ function formatDuration(seconds: number): string {
     return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
 }
 
+function message(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
 /**
- * The review surface: one HLS manifest for a merged range, and Prev/Next that mostly do not load
- * anything.
+ * The review page: the event's metadata, the poster/player, and the two ways to move to another
+ * event.
  *
- * The manifest is created once per range. Moving to an event inside the range writes
- * `video.currentTime` and nothing else; moving outside it swaps `src`/`startAt`, which is the one
- * case that rebuilds the Hls instance (the adapter preserves `playbackRate` and `muted`). The URL
- * is replaced, not pushed, so Back leaves the review instead of walking through every event.
+ * The page opens with the server's own playback body, so a deep link paints the poster and starts
+ * the player without a second request. From there it is the review surface of PBI 016: one HLS
+ * manifest per merged range, in-range moves are a `currentTime` write, and only a range change
+ * rebuilds the Hls instance. The URL is replaced, not pushed, so Back leaves the review.
  */
-export default function Show() {
-    const page = usePage<Props>();
+export default function Show(props: ShowPageProps) {
+    const page = usePage();
     const sourceId = () => eventIdFromUrl(page.url);
 
-    const [review, { refetch }] = createResource(sourceId, (id) => fetchReview(id));
+    // The server's playback body is the first paint. A retry asks the JSON endpoint, which is the
+    // only way to tell "the NVR came back" apart from the payload the page was rendered with.
+    const [review, { refetch }] = createResource(
+        sourceId,
+        (id: string, info): ReviewResponse | Promise<ReviewResponse> => {
+            if (info.refetching || id !== props.event.id) {
+                return fetchReview(id);
+            }
+
+            if (props.playback) {
+                return props.playback;
+            }
+
+            throw new Error(props.playbackError ?? 'The playback payload is not available.');
+        },
+    );
 
     const [selected, setSelected] = createSignal<string | null>(null);
     const currentId = () => selected() ?? sourceId();
@@ -82,17 +106,43 @@ export default function Show() {
     const [navError, setNavError] = createSignal<string | null>(null);
     const [video, setVideo] = createSignal<HTMLVideoElement | undefined>();
     const [manifestCount, setManifestCount] = createSignal(0);
+    const [copyState, setCopyState] = createSignal<'idle' | 'copied' | 'failed'>('idle');
 
     const loadedRanges = new Map<number, RangeManifest>();
     const pendingRanges = new Map<number, Promise<RangeManifest | null>>();
 
     const currentMarker = createMemo<ReviewMarker | null>(() => {
+        if (review.error) {
+            return null;
+        }
+
         const data = review();
 
         return data ? markerById(data.markers, currentId()) : null;
     });
 
+    // The header follows the event that is actually playing: an in-range move only knows the
+    // marker, so the rest of the row keeps the opened event's values (same camera, same file).
+    const shown = createMemo<ReviewMarker>(() => {
+        return (
+            currentMarker() ?? {
+                id: props.event.id,
+                label: props.event.label,
+                start_time: props.event.start_time,
+                end_time: props.event.end_time,
+            }
+        );
+    });
+
+    const playingElsewhere = () => currentId() !== props.event.id;
+    // The server builds the path; the page never assembles a Frigate URL of its own.
+    const posterUrl = () => props.snapshotUrl || undefined;
+
     const navPlan = (direction: -1 | 1): NavPlan => {
+        if (review.error) {
+            return { kind: 'none' };
+        }
+
         const data = review();
         const loaded = manifest();
 
@@ -177,6 +227,11 @@ export default function Show() {
     // A new review is a new manifest. In-range moves never touch this effect: they only read
     // `manifest()`, so `src` and `startAt` keep the values of the loaded range.
     createEffect(() => {
+        if (review.error) {
+            setManifest(null);
+            return;
+        }
+
         const data = review();
 
         if (!data) {
@@ -206,6 +261,10 @@ export default function Show() {
     // Warm the neighbouring ranges while the player sits idle, so the first cross-range Next is a
     // source swap instead of a request the reviewer waits for.
     createEffect(() => {
+        if (review.error) {
+            return;
+        }
+
         const data = review();
         const loaded = manifest();
 
@@ -233,6 +292,10 @@ export default function Show() {
     };
 
     const go = async (direction: -1 | 1) => {
+        if (review.error) {
+            return;
+        }
+
         const data = review();
         const loaded = manifest();
 
@@ -295,6 +358,19 @@ export default function Show() {
         }
     };
 
+    const openTimeline = () => {
+        router.visit(timelineUrl(props.event.camera, props.event.start_time, props.event.id));
+    };
+
+    const copyLink = async () => {
+        try {
+            await navigator.clipboard.writeText(window.location.href);
+            setCopyState('copied');
+        } catch {
+            setCopyState('failed');
+        }
+    };
+
     onMount(() => {
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
@@ -310,11 +386,31 @@ export default function Show() {
             if (event.key === ']') {
                 event.preventDefault();
                 void go(1);
+                return;
             }
 
             if (event.key === '[') {
                 event.preventDefault();
                 void go(-1);
+                return;
+            }
+
+            // The player handles its own keys (space, K, M) while it has focus.
+            if (target?.closest('[data-player]')) {
+                return;
+            }
+
+            const key = event.key.toLowerCase();
+
+            if (key === 't') {
+                event.preventDefault();
+                openTimeline();
+                return;
+            }
+
+            if (key === 'c') {
+                event.preventDefault();
+                void copyLink();
             }
         };
 
@@ -323,6 +419,10 @@ export default function Show() {
     });
 
     const position = createMemo(() => {
+        if (review.error) {
+            return null;
+        }
+
         const data = review();
 
         if (!data) {
@@ -335,6 +435,10 @@ export default function Show() {
     });
 
     const rangePosition = createMemo(() => {
+        if (review.error) {
+            return null;
+        }
+
         const data = review();
         const loaded = manifest();
 
@@ -356,150 +460,397 @@ export default function Show() {
                         ← Events
                     </Link>
 
-                    <When when={currentMarker()}>
-                        {(marker) => (
-                            <>
-                                <h1 class="text-2xl font-semibold tracking-tight text-fg">
-                                    {marker().label}
-                                </h1>
-                                <Badge tone="neutral">{review()?.camera}</Badge>
-                                <When when={marker().end_time === null}>
-                                    <Badge tone="warning">in progress</Badge>
-                                </When>
-                                <span class="text-sm text-fg-muted">
-                                    {formatMoment(marker().start_time)} ·{' '}
-                                    {formatMoment(marker().end_time)}
-                                </span>
-                            </>
-                        )}
+                    <h1 class="text-2xl font-semibold tracking-tight text-fg">{shown().label}</h1>
+                    <Badge tone="neutral">{props.event.camera}</Badge>
+                    <When when={shown().end_time === null}>
+                        <Badge tone="warning">in progress</Badge>
                     </When>
+                    <When when={props.event.false_positive}>
+                        <Badge tone="danger">false positive</Badge>
+                    </When>
+                    <span class="text-sm text-fg-muted">
+                        {formatMoment(shown().start_time)} · {formatMoment(shown().end_time)}
+                    </span>
 
                     <When when={position()}>
                         {(at) => (
-                            <span class="ml-auto text-xs text-fg-subtle">
-                                event {at().index} / {at().total}
+                            <span class="text-xs text-fg-subtle">
+                                event {at().index} / {at().total} in range
                             </span>
                         )}
                     </When>
+
+                    <div class="ml-auto flex flex-wrap items-center gap-2">
+                        <NeighborLink direction="prev" neighbor={props.neighbors.prev} />
+                        <NeighborLink direction="next" neighbor={props.neighbors.next} />
+                    </div>
                 </div>
 
-                <When
-                    when={review()}
-                    fallback={
+                <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+                    {/* Sticky on a phone so the recording stays visible while the metadata scrolls. */}
+                    <div
+                        class="sticky top-16 z-20 space-y-3 bg-canvas pb-1 lg:static lg:z-auto lg:bg-transparent lg:pb-0"
+                        data-player="true"
+                    >
+                        {/* A live event has no review playback yet; that is a state, not a failure. */}
                         <When
                             when={review.error}
                             fallback={
-                                <div class="overflow-hidden rounded-panel border border-line bg-surface">
-                                    <Skeleton class="aspect-video w-full rounded-none" />
-                                </div>
+                                <When
+                                    when={review()}
+                                    fallback={
+                                        <div class="overflow-hidden rounded-panel border border-line bg-surface">
+                                            <Skeleton class="aspect-video w-full rounded-none" />
+                                        </div>
+                                    }
+                                >
+                                    {(data) => (
+                                        <When
+                                            when={manifest()}
+                                            fallback={
+                                                <div class="space-y-3">
+                                                    <Poster
+                                                        src={posterUrl()}
+                                                        alt={`${props.event.camera} ${props.event.label} snapshot`}
+                                                    />
+                                                    <EmptyState
+                                                        title="No recording for this event"
+                                                        description="The event exists, but no recording overlaps it, so there is nothing to play. The snapshot above is the detected frame."
+                                                    />
+                                                </div>
+                                            }
+                                        >
+                                            {(loaded) => (
+                                                <div
+                                                    class="space-y-3"
+                                                    data-event-id={currentId()}
+                                                    data-range-index={loaded().rangeIndex}
+                                                    data-manifest-switches={manifestCount()}
+                                                >
+                                                    <HlsPlayer
+                                                        src={loaded().hlsUrl}
+                                                        startAt={loaded().startAt}
+                                                        poster={posterUrl()}
+                                                        onReady={(element) => setVideo(element)}
+                                                    />
+
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            disabled={
+                                                                switchDisabled(prevPlan()) || switching()
+                                                            }
+                                                            onClick={() => void go(-1)}
+                                                        >
+                                                            ◀ Prev event
+                                                        </Button>
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            disabled={
+                                                                switchDisabled(nextPlan()) || switching()
+                                                            }
+                                                            onClick={() => void go(1)}
+                                                        >
+                                                            Next event ▶
+                                                        </Button>
+
+                                                        <When when={switching()}>
+                                                            <span class="text-xs text-fg-subtle" role="status">
+                                                                loading the next range…
+                                                            </span>
+                                                        </When>
+
+                                                        <When when={rangePosition()}>
+                                                            {(at) => (
+                                                                <span class="ml-auto text-2xs text-fg-subtle">
+                                                                    range {at().index} of {at().total}
+                                                                    <When
+                                                                        when={
+                                                                            data().ranges[loaded().rangeIndex]
+                                                                        }
+                                                                    >
+                                                                        {(range) => (
+                                                                            <>
+                                                                                {' · '}
+                                                                                {formatDuration(
+                                                                                    range().end -
+                                                                                        range().start,
+                                                                                )}
+                                                                            </>
+                                                                        )}
+                                                                    </When>
+                                                                </span>
+                                                            )}
+                                                        </When>
+                                                    </div>
+
+                                                    <When when={navError()}>
+                                                        {(failure) => (
+                                                            <p
+                                                                class="rounded-control border border-warning/40 bg-warning/8 px-3 py-2 text-xs text-fg-muted"
+                                                                role="status"
+                                                            >
+                                                                {failure()}
+                                                            </p>
+                                                        )}
+                                                    </When>
+
+                                                    <p class="text-2xs text-fg-subtle">
+                                                        The buttons above move inside the loaded range; the
+                                                        header links open a neighbouring event's own page,
+                                                        and `[` / `]` step between events.
+                                                    </p>
+
+                                                    <p class="font-mono text-2xs break-all text-fg-subtle">
+                                                        {data().hlsUrl}
+                                                    </p>
+                                                </div>
+                                            )}
+                                        </When>
+                                    )}
+                                </When>
                             }
                         >
                             {(failure) => (
-                                <ErrorState
-                                    title="Could not load this event"
-                                    message={message(failure())}
-                                    onRetry={() => void refetch()}
-                                    retryLabel="Try again"
-                                />
+                                <When
+                                    when={props.event.end_time === null}
+                                    fallback={
+                                        <ErrorState
+                                            title="No player for this event"
+                                            message={message(failure())}
+                                            details={props.playbackError ?? undefined}
+                                            onRetry={() => void refetch()}
+                                            retryLabel="Try again"
+                                        />
+                                    }
+                                >
+                                    <div class="space-y-3">
+                                        <Poster
+                                            src={posterUrl()}
+                                            alt={`${props.event.camera} ${props.event.label} snapshot`}
+                                        />
+                                        <EmptyState
+                                            title="Still recording"
+                                            description="This event has not ended yet, so it has no review playback. The snapshot above is its latest detected frame; reload once it ends."
+                                        />
+                                    </div>
+                                </When>
                             )}
                         </When>
-                    }
-                >
-                    {(data) => (
-                        <>
+                    </div>
+
+                    <aside class="space-y-4">
+                        <When when={playingElsewhere()}>
+                            <div class="flex flex-wrap items-center gap-2 rounded-panel border border-warning/40 bg-warning/8 px-3 py-2">
+                                <Badge tone="warning">playing ahead</Badge>
+                                <p class="text-xs text-fg-muted">
+                                    You stepped past the event this page was opened for, so the
+                                    metadata below describes that one.
+                                </p>
+                                <Link
+                                    href={eventUrl(currentId())}
+                                    replace
+                                    class="ml-auto rounded-control border border-line-strong px-2 py-1 text-2xs text-fg hover:bg-surface-overlay"
+                                >
+                                    Open this event
+                                </Link>
+                            </div>
+                        </When>
+
+                        <section class="rounded-panel border border-line bg-surface p-4">
+                            <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
+                                Metadata
+                            </h2>
+                            <EventMeta event={props.event} />
+                        </section>
+
+                        <section class="space-y-2 rounded-panel border border-line bg-surface p-4">
+                            <h2 class="text-2xs tracking-[0.18em] text-fg-subtle uppercase">
+                                Actions
+                            </h2>
+
+                            <div class="flex flex-wrap gap-2">
+                                <Link href={timelineUrl(props.event.camera, props.event.start_time, props.event.id)} class={ACTION}>
+                                    Open in timeline
+                                </Link>
+
+                                <When
+                                    when={props.event.has_clip ? props.playback?.clipUrl : null}
+                                    fallback={
+                                        <span class="text-xs text-fg-subtle">
+                                            No clip link for this event.
+                                        </span>
+                                    }
+                                >
+                                    {(clip) => (
+                                        <a
+                                            href={clip()}
+                                            download={`${props.event.id}-clip.mp4`}
+                                            class={ACTION}
+                                        >
+                                            Download clip (debug)
+                                        </a>
+                                    )}
+                                </When>
+
+                                <Button variant="secondary" size="sm" onClick={() => void copyLink()}>
+                                    Copy link
+                                </Button>
+
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled
+                                    title="Favourites are added in PBI 025"
+                                >
+                                    ☆ Favourite (soon)
+                                </Button>
+                            </div>
+
+                            <p class="text-2xs text-fg-subtle">
+                                <When when={copyState() === 'copied'}>
+                                    Link copied.
+                                </When>
+                                <When when={copyState() === 'failed'}>
+                                    The clipboard is not available here — copy the address bar instead.
+                                </When>
+                            </p>
+
+                            <p class="text-2xs text-fg-subtle">
+                                The clip is a chunked MP4: it downloads the event, it is not a seeking
+                                source. Use the player for seek.
+                            </p>
+                        </section>
+
+                        <section class="rounded-panel border border-line bg-surface p-4">
+                            <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
+                                Tags
+                            </h2>
                             <When
-                                when={manifest()}
+                                when={props.tags.length > 0}
                                 fallback={
-                                    <EmptyState
-                                        title="No recording for this event"
-                                        description="The event exists, but no recording overlaps it, so there is nothing to play."
-                                    />
+                                    <p class="text-xs text-fg-subtle">
+                                        No tags on this event. Tagging arrives in PBI 026.
+                                    </p>
                                 }
                             >
-                                {(loaded) => (
-                                    <div
-                                        class="space-y-3"
-                                        data-event-id={currentId()}
-                                        data-range-index={loaded().rangeIndex}
-                                        data-manifest-switches={manifestCount()}
-                                    >
-                                        <HlsPlayer
-                                            src={loaded().hlsUrl}
-                                            startAt={loaded().startAt}
-                                            poster={data().posterUrl}
-                                            onReady={(element) => setVideo(element)}
-                                        />
-
-                                        <div class="flex flex-wrap items-center gap-2">
-                                            <Button
-                                                variant="secondary"
-                                                size="sm"
-                                                disabled={switchDisabled(prevPlan()) || switching()}
-                                                onClick={() => void go(-1)}
-                                            >
-                                                ◀ Prev event
-                                            </Button>
-                                            <Button
-                                                variant="secondary"
-                                                size="sm"
-                                                disabled={switchDisabled(nextPlan()) || switching()}
-                                                onClick={() => void go(1)}
-                                            >
-                                                Next event ▶
-                                            </Button>
-
-                                            <When when={switching()}>
-                                                <span class="text-xs text-fg-subtle" role="status">
-                                                    loading the next range…
-                                                </span>
-                                            </When>
-
-                                            <When when={rangePosition()}>
-                                                {(at) => (
-                                                    <span class="ml-auto text-2xs text-fg-subtle">
-                                                        range {at().index} of {at().total}
-                                                        <When when={data().ranges[loaded().rangeIndex]}>
-                                                            {(range) => (
-                                                                <>
-                                                                    {' · '}
-                                                                    {formatDuration(
-                                                                        range().end - range().start,
-                                                                    )}
-                                                                </>
-                                                            )}
-                                                        </When>
-                                                    </span>
-                                                )}
-                                            </When>
-                                        </div>
-
-                                        <p class="text-2xs text-fg-subtle">
-                                            Each merged range loads one manifest. Moving inside it
-                                            is an instant seek; `[` and `]` step between events.
-                                        </p>
-
-                                        <When when={navError()}>
-                                            {(failure) => (
-                                                <p
-                                                    class="rounded-control border border-warning/40 bg-warning/8 px-3 py-2 text-xs text-fg-muted"
-                                                    role="status"
+                                <ul class="flex flex-wrap gap-1.5">
+                                    <For each={props.tags}>
+                                        {(tag) => (
+                                            <li>
+                                                <Badge
+                                                    tone="neutral"
+                                                    style={
+                                                        tag.color
+                                                            ? {
+                                                                  color: tag.color,
+                                                                  'border-color': tag.color,
+                                                              }
+                                                            : undefined
+                                                    }
                                                 >
-                                                    {failure()}
-                                                </p>
-                                            )}
-                                        </When>
-
-                                        <p class="font-mono text-2xs text-fg-subtle">
-                                            {data().hlsUrl}
-                                        </p>
-                                    </div>
-                                )}
+                                                    {tag.name}
+                                                </Badge>
+                                            </li>
+                                        )}
+                                    </For>
+                                </ul>
                             </When>
-                        </>
-                    )}
-                </When>
+                        </section>
+
+                        <section class="rounded-panel border border-line bg-surface p-4">
+                            <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
+                                Notes
+                            </h2>
+                            <When
+                                when={props.notes.length > 0}
+                                fallback={
+                                    <p class="text-xs text-fg-subtle">
+                                        No notes yet. Writing notes arrives in PBI 026.
+                                    </p>
+                                }
+                            >
+                                <ul class="space-y-2">
+                                    <For each={props.notes}>
+                                        {(note) => (
+                                            <li class="rounded-control border border-line bg-surface-raised px-3 py-2">
+                                                <p class="text-xs text-fg">{note.body}</p>
+                                                <p class="mt-1 text-2xs text-fg-subtle">
+                                                    {formatMoment(note.createdAt)}
+                                                </p>
+                                            </li>
+                                        )}
+                                    </For>
+                                </ul>
+                            </When>
+                        </section>
+
+                        <p class="text-2xs text-fg-subtle">
+                            `t` opens the timeline, `c` copies the link, `[` and `]` step between
+                            events.
+                        </p>
+                    </aside>
+                </div>
             </section>
         </AppLayout>
+    );
+}
+
+/** A neighbouring event's page, with a real href so the link can be copied or opened cold. */
+function NeighborLink(props: { direction: 'prev' | 'next'; neighbor: ReviewMarker | null }) {
+    const side = () => (props.direction === 'prev' ? 'older' : 'newer');
+
+    return (
+        <When
+            when={props.neighbor}
+            fallback={
+                <span
+                    class="rounded-control border border-line px-3 py-1.5 text-xs text-fg-subtle"
+                    aria-disabled="true"
+                >
+                    {props.direction === 'prev' ? '←' : '→'} no {side()} event
+                </span>
+            }
+        >
+            {(neighbor) => (
+                <Link
+                    href={eventUrl(neighbor().id)}
+                    replace
+                    title={`Open ${neighbor().label} at ${formatMoment(neighbor().start_time)}`}
+                    class="rounded-control border border-line-strong bg-surface-raised px-3 py-1.5 text-xs text-fg hover:bg-surface-overlay"
+                >
+                    {props.direction === 'prev' ? '←' : '→'} {neighbor().label} ·{' '}
+                    {formatMoment(neighbor().start_time)}
+                </Link>
+            )}
+        </When>
+    );
+}
+
+/** The detected frame, used when there is no recording to put in the player. */
+function Poster(props: { src: string | undefined; alt: string }) {
+    const [failed, setFailed] = createSignal(false);
+
+    return (
+        <div class="overflow-hidden rounded-panel border border-line bg-black">
+            <When
+                when={props.src && !failed()}
+                fallback={
+                    <div class="grid aspect-video w-full place-items-center bg-surface text-xs text-fg-subtle">
+                        No snapshot for this event.
+                    </div>
+                }
+            >
+                <img
+                    src={props.src}
+                    alt={props.alt}
+                    class="aspect-video w-full object-contain"
+                    onError={() => setFailed(true)}
+                />
+            </When>
+        </div>
     );
 }
 

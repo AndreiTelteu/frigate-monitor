@@ -14,12 +14,14 @@ import { mergeRanges, type MergedRange } from '../../lib/ranges';
 import type { TimelineClip } from '../../lib/vod';
 
 import {
+    durationLabel,
     eventIdFromUrl,
     eventUrl,
     markerById,
     planNavigation,
     replaceEventUrl,
     seekOffset,
+    timelineUrl,
     SEEK_CUSHION_SECONDS,
     type ReviewMarker,
 } from './detail';
@@ -71,6 +73,40 @@ describe('eventUrl', () => {
     it('encodes the identifier so the route matches on reload', () => {
         expect(eventUrl('a/b')).toBe('/events/a%2Fb');
         expect(eventUrl('1796379544.703305-lsyqwz')).toBe('/events/1796379544.703305-lsyqwz');
+    });
+});
+
+describe('timelineUrl', () => {
+    it('opens the timeline on the event, with the wall-clock second it started', () => {
+        expect(timelineUrl('curte', 1_796_379_544.703, 'evt-1')).toBe(
+            '/timeline?camera=curte&at=1796379544&event=evt-1',
+        );
+    });
+
+    it('encodes a camera name so the query stays one parameter', () => {
+        expect(timelineUrl('front door', 100, 'a/b')).toBe(
+            '/timeline?camera=front+door&at=100&event=a%2Fb',
+        );
+    });
+});
+
+describe('durationLabel', () => {
+    it('gives tenths of a second for short events', () => {
+        expect(durationLabel(100, 112.4)).toBe('12.4 s');
+        expect(durationLabel(100, 100)).toBe('0.0 s');
+    });
+
+    it('gives minutes and hours for long ones', () => {
+        expect(durationLabel(100, 175)).toBe('1 min 15 s');
+        expect(durationLabel(0, 3_725)).toBe('1 h 2 min');
+    });
+
+    it('says an open event is in progress instead of inventing an end', () => {
+        expect(durationLabel(100, null)).toBe('in progress');
+    });
+
+    it('never reports a negative duration', () => {
+        expect(durationLabel(200, 100)).toBe('0.0 s');
     });
 });
 

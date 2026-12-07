@@ -1,0 +1,13 @@
+{
+  "id": "013",
+  "criteriaSatisfied": true,
+  "result": "GET /events/{id} renders Events/Show with event, snapshotUrl, playback, playbackError, neighbors, notes and tags. Everything except playback comes from the local row, so a deep link paints metadata even when the NVR is unreachable, and Show seeds its resource with the server's playback body so the first paint has poster and player without a second request. Metadata covers camera, label, sub-label, zones, score, locally formatted times, duration, plate and the boolean flags. The poster is the server-built snapshot.jpg, used as the video's poster attribute when playback exists. clip.mp4 appears only as a clearly labelled download/debug link, with a note that it is a chunked non-seekable remux. Prev/next header links use replace so Back returns to the grid, and the in-player range stepping keeps the header following the playing marker. Keyboard shortcuts [ ] t c work outside the player and form controls. Degraded states: NVR down gives 200 with metadata plus an error and retry, an in-progress event shows a still-recording panel with the snapshot, no overlapping recording shows poster plus empty state, and an unknown id lands on the 404 Error page. Orchestrator added tests/events_detail.rs covering the local-row render, the 404 and the session redirect.",
+  "limitations": "There is no /api/events/:id/context on 0.18.4, so neighbours are computed server-side instead of read from that endpoint. The page's DOM appears in about 1.7s but networkidle is reached at roughly 31s because the idle prefetch of the neighbouring range triggers the slow timeline derivation from PBI 017; the first paint is unaffected but the NVR is kept busy. The Open in timeline link sends at and event, which the timeline page from PBI 017 still ignores, so it lands on the right day rather than the exact position. The in-progress branch was not exercised with real data because no event with a null end_time existed. The poster is the video's poster attribute rather than a separate img when playback exists. Prev/next has no tie-break for equal start_time, which is argued impossible for a single camera.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"]
+  ]
+}

@@ -3,10 +3,10 @@
  * the single audio lane.
  *
  * The tile owns its retry schedule and its main/sub choice; nothing here can throw an error into
- * a sibling tile.
+ * a sibling tile. A paused tile (hidden tab) is detached, not muted: no socket, no snapshot tick.
  */
 
-import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
@@ -14,6 +14,7 @@ import Select from '../../components/ui/Select';
 import {
     HEVC_MIME,
     MAX_LIVE_STREAMS,
+    cameraEventsUrl,
     codecWarning,
     fallbackFrameUrl,
     formatReadyMs,
@@ -40,10 +41,13 @@ export type LiveTileProps = {
     active: boolean;
     /** Visible, but waiting for a slot. */
     queued: boolean;
+    /** The tab is hidden: every tile stops, and resumes from a clean slate when it returns. */
+    paused: boolean;
     /** This tile is the single one allowed to play audio. */
     audio: boolean;
     onAudioChange: (enabled: boolean) => void;
-    onVisibleChange: (visible: boolean) => void;
+    /** `ratio` is the fraction of the tile the viewport shows; the queue evicts the lowest. */
+    onVisibleChange: (visible: boolean, ratio: number) => void;
     /** Test seam; the page leaves it unset. */
     createPlayer?: LivePlayerFactory;
 };
@@ -87,9 +91,12 @@ export default function LiveTile(props: LiveTileProps) {
 
     const codecBlock = createMemo(() => codecWarning(streamCodecs(), supportsHevc()));
 
-    const stream = createMemo(() => (props.active && !codecBlock() ? (streamName() ?? null) : null));
+    /** The tile holds a slot and the page is on screen; anything else means "no socket". */
+    const running = () => props.active && !props.paused;
 
-    const shownFailure = createMemo(() => (codecBlock() ? null : failure()));
+    const stream = createMemo(() => (running() && !codecBlock() ? (streamName() ?? null) : null));
+
+    const shownFailure = createMemo(() => (props.paused || codecBlock() ? null : failure()));
 
     const { state, readyMs } = useGo2rtc({
         stream,
@@ -121,27 +128,36 @@ export default function LiveTile(props: LiveTileProps) {
         },
     });
 
-    // A tile that comes back into a slot starts with a clean slate; one that leaves it stops its
-    // pending retries so a queued tile does not reconnect behind the viewer's back.
-    createEffect(() => {
-        if (props.active) {
-            setFailure(null);
-            setFailures(0);
+    // A tile that comes back into a slot — or a tab that becomes visible again — starts with a
+    // clean retry budget; one that leaves stops its pending retries so a queued or hidden tile does
+    // not reconnect behind the viewer's back.
+    createEffect(
+        on(running, (isRunning) => {
+            if (isRunning) {
+                setFailure(null);
+                setFailures(0);
 
-            return;
-        }
+                return;
+            }
 
-        stopRetry();
-    });
+            stopRetry();
+        }),
+    );
 
     // The 1 fps snapshot fallback: Frigate already serves it, so a failed MSE costs one small
-    // image per second instead of a black rectangle.
-    const fallback = createMemo(() => Boolean(failure() || codecBlock()));
+    // image per second instead of a black rectangle. It only ticks for a running tile, so a hidden
+    // tab or a queued tile stops asking Frigate for frames.
+    const fallback = createMemo(() => running() && Boolean(failure() || codecBlock()));
 
     let frameTimer: ReturnType<typeof setTimeout> | undefined;
 
     const nextFrame = () => {
         clearTimeout(frameTimer);
+
+        if (!fallback()) {
+            return;
+        }
+
         // One second *after* the previous frame rendered: a 450 KB full-size snapshot takes longer
         // than a second over the LAN, and replacing it mid-request only aborts it.
         frameTimer = setTimeout(() => setFrame((value) => value + 1), 1_000);
@@ -149,15 +165,15 @@ export default function LiveTile(props: LiveTileProps) {
 
     onCleanup(() => clearTimeout(frameTimer));
 
-    createEffect(() => {
-        if (!fallback()) {
+    createEffect(
+        on(fallback, (shown) => {
             clearTimeout(frameTimer);
 
-            return;
-        }
-
-        setFrame((value) => value + 1);
-    });
+            if (shown) {
+                setFrame((value) => value + 1);
+            }
+        }),
+    );
 
     onMount(() => {
         if (!tile) {
@@ -165,7 +181,7 @@ export default function LiveTile(props: LiveTileProps) {
         }
 
         if (typeof IntersectionObserver === 'undefined') {
-            props.onVisibleChange(true);
+            props.onVisibleChange(true, 1);
 
             return;
         }
@@ -175,7 +191,7 @@ export default function LiveTile(props: LiveTileProps) {
                 const entry = entries[entries.length - 1];
 
                 if (entry) {
-                    props.onVisibleChange(entry.isIntersecting);
+                    props.onVisibleChange(entry.isIntersecting, entry.intersectionRatio);
                 }
             },
             // A small margin starts a tile just before it is fully on screen; 0.01 means "any
@@ -240,7 +256,15 @@ export default function LiveTile(props: LiveTileProps) {
                 />
             </Show>
 
-            <Show when={codecBlock() === 'h265'}>
+            <Show when={props.paused}>
+                <div class="absolute inset-0 grid place-items-center bg-canvas/80 p-4 text-center">
+                    <p class="text-xs text-fg-muted">
+                        Paused — the tab is hidden. Streams resume when you come back.
+                    </p>
+                </div>
+            </Show>
+
+            <Show when={!props.paused && codecBlock() === 'h265'}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/85 p-4 text-center">
                     <div class="max-w-xs space-y-1" role="alert">
                         <Badge tone="warning">H.265</Badge>
@@ -273,7 +297,7 @@ export default function LiveTile(props: LiveTileProps) {
                 )}
             </Show>
 
-            <Show when={props.queued}>
+            <Show when={!props.paused && props.queued}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/70 p-4 text-center">
                     <p class="text-xs text-fg-muted">
                         Queued — {MAX_LIVE_STREAMS} streams are already running.
@@ -281,13 +305,13 @@ export default function LiveTile(props: LiveTileProps) {
                 </div>
             </Show>
 
-            <Show when={!props.active && !props.queued}>
+            <Show when={!props.paused && !props.active && !props.queued}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/60 p-4 text-center">
                     <p class="text-xs text-fg-subtle">Scroll into view to start</p>
                 </div>
             </Show>
 
-            <Show when={props.active && !failure() && !codecBlock() && state() === 'connecting'}>
+            <Show when={running() && !failure() && !codecBlock() && state() === 'connecting'}>
                 <div class="pointer-events-none absolute inset-0 grid place-items-center" role="status">
                     <span
                         class="size-8 animate-spin rounded-full border-2 border-line-strong border-t-accent"
@@ -345,15 +369,27 @@ export default function LiveTile(props: LiveTileProps) {
                     </div>
                 </Show>
 
-                <a
-                    class="ml-auto rounded-control px-2 py-1 text-2xs text-white/80 hover:text-white"
-                    href={latestSnapshotUrl(props.camera.name)}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`Open the latest snapshot of ${name()}`}
-                >
-                    snapshot
-                </a>
+                <div class="ml-auto flex items-center gap-1">
+                    <a
+                        class="rounded-control border border-white/20 px-2 py-1 text-2xs text-white/80 hover:border-white/40 hover:text-white"
+                        href={cameraEventsUrl(props.camera.name)}
+                        title={`Open the events of ${name()}, newest first`}
+                        aria-label={`Open the last event of ${name()}`}
+                    >
+                        last event
+                    </a>
+
+                    <a
+                        class="rounded-control border border-white/20 px-2 py-1 text-2xs text-white/80 hover:border-white/40 hover:text-white"
+                        href={latestSnapshotUrl(props.camera.name)}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Open the current snapshot full size"
+                        aria-label={`Open the latest snapshot of ${name()}`}
+                    >
+                        snapshot
+                    </a>
+                </div>
             </footer>
         </article>
     );

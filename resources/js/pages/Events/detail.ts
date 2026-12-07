@@ -15,6 +15,7 @@
 
 import { manifestTime, type TimelineClip } from '../../lib/vod';
 import { locateRange, type MergedRange } from '../../lib/ranges';
+import type { EventCardData } from '../../lib/events';
 
 /** Landing a little past `start_time` skips the keyframe lead-in that precedes the event. */
 export const SEEK_CUSHION_SECONDS = 0.35;
@@ -49,6 +50,35 @@ export type RangeManifest = {
     clips: TimelineClip[];
 };
 
+/**
+ * The event row the page renders. The server sends the API's snake_case shape, so a card and a
+ * detail page cannot disagree about a field.
+ */
+export type EventDetail = Omit<EventCardData, 'thumbnailUrl'>;
+
+/** Previous and next event of the same camera, as the page links to them. */
+export type Neighbors = {
+    prev: ReviewMarker | null;
+    next: ReviewMarker | null;
+};
+
+export type EventNoteItem = { id: number; body: string; createdAt: number };
+
+export type EventTagItem = { id: number; name: string; color: string | null };
+
+/** Everything `GET /events/{id}` sends, including the body `GET /api/events/{id}/playback` returns. */
+export type ShowPageProps = {
+    event: EventDetail;
+    /** The detected frame (`snapshot.jpg`), as a server-built `/frigate/...` proxy path. */
+    snapshotUrl: string;
+    /** The review payload as read on the server, or `null` when it could not be built. */
+    playback: ReviewResponse | null;
+    playbackError: string | null;
+    neighbors: Neighbors;
+    notes: EventNoteItem[];
+    tags: EventTagItem[];
+};
+
 export type NavPlan =
     | { kind: 'none' }
     | { kind: 'unrecorded'; event: ReviewMarker }
@@ -69,6 +99,45 @@ export function eventIdFromUrl(url: string): string {
 
 export function eventUrl(id: string): string {
     return `/events/${encodeURIComponent(id)}`;
+}
+
+/**
+ * The timeline page zoomed to this event. `at` is the wall-clock second the timeline should open
+ * on; `event` is what the page highlights once it has the day's coverage.
+ */
+export function timelineUrl(camera: string, startTime: number, eventId: string): string {
+    const params = new URLSearchParams({
+        camera,
+        at: String(Math.floor(startTime)),
+        event: eventId,
+    });
+
+    return `/timeline?${params.toString()}`;
+}
+
+/**
+ * How long the event lasted, at the precision a review actually needs: tenths of a second for the
+ * short ones, minutes and seconds for the rest. An open event says so instead of pretending to end.
+ */
+export function durationLabel(start: number, end: number | null): string {
+    if (end === null) {
+        return 'in progress';
+    }
+
+    const seconds = Math.max(0, Math.round((end - start) * 10) / 10);
+
+    if (seconds < 60) {
+        return `${seconds.toFixed(1)} s`;
+    }
+
+    const whole = Math.round(seconds);
+    const minutes = Math.floor(whole / 60);
+
+    if (minutes < 60) {
+        return `${minutes} min ${whole % 60} s`;
+    }
+
+    return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 /**

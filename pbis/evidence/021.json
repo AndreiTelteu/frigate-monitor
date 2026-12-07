@@ -1,0 +1,12 @@
+{
+  "id": "021",
+  "criteriaSatisfied": true,
+  "result": "The grid now owns the tile lifecycle instead of delegating it to the library. A single visibilitychange listener detaches every tile when the tab is hidden (closing the WebSocket rather than only pausing), and on return restarts just the visible tiles with a fresh retry budget; visibilityCheck is disabled so two owners do not fight over the same policy. Eviction moved from arrival order to least visible: tiles report intersectionRatio and the four most visible keep their streams, so a sliver of a tile cannot take a full-screen tile's stream. WebSocket-close reconnect is ours now: exponential backoff with 20% jitter, capped at five attempts, reset after ten stable seconds or the first played frame, replacing the element's fixed 15s reconnect without touching the vendored file. The 1fps latest.webp fallback only ticks for running tiles, so scrolled-away or hidden tiles stop pulling frames. Per-tile snapshot and last-event actions are exposed, and per-tile errors stay local with a retry that recovers when the camera returns. Verified live: one MSE socket, readyState 4 with advancing currentTime, no console errors.",
+  "limitations": "The resource budget was not measured (three cameras, five minutes, under 30% CPU, under 350MB): the house has one camera. Open last event links to /events?cameras=<camera> rather than a specific event id, because the Live props carry no event id and src/ was out of scope. WebSocket reconnect against real go2rtc cannot be exercised in jsdom; the policy is unit-tested through the real adapter with a fake element. Eviction with five or more real cameras is covered only by component tests. With visibilityCheck disabled, the pause policy now depends entirely on our code, so a webview that never fires visibilitychange would keep tiles running in the background.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"],
+    ["cargo", "test"]
+  ]
+}

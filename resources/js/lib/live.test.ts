@@ -4,6 +4,8 @@ import {
     DEFAULT_LAYOUT,
     LIVE_LAYOUT_STORAGE_KEY,
     MAX_LIVE_STREAMS,
+    RECONNECT_STABLE_MS,
+    cameraEventsUrl,
     codecWarning,
     fallbackFrameUrl,
     formatReadyMs,
@@ -13,6 +15,7 @@ import {
     mseSocketUrl,
     parseLayout,
     readStoredLayout,
+    reconnectPlan,
     retryDelay,
     selectLiveStreams,
     shouldRetry,
@@ -104,20 +107,136 @@ describe('max simultaneous streams', () => {
         });
         expect(selectLiveStreams(['a', 'b', 'c'], 1)).toEqual({ active: ['c'], queued: ['a', 'b'] });
     });
+
+    it('evicts the least visible tile, not the one that appeared first', () => {
+        // 'e' just peeks in at the bottom: it must not take the slot of a tile filling the screen.
+        const { active, queued } = selectLiveStreams([
+            { camera: 'a', ratio: 1 },
+            { camera: 'b', ratio: 1 },
+            { camera: 'c', ratio: 1 },
+            { camera: 'd', ratio: 1 },
+            { camera: 'e', ratio: 0.1 },
+        ]);
+
+        expect(active).toEqual(['a', 'b', 'c', 'd']);
+        expect(queued).toEqual(['e']);
+    });
+
+    it('hands the freed slot to the most visible queued tile when one scrolls out', () => {
+        const { active, queued } = selectLiveStreams([
+            { camera: 'a', ratio: 0.2 },
+            { camera: 'b', ratio: 0.4 },
+            { camera: 'c', ratio: 1 },
+            { camera: 'd', ratio: 1 },
+            { camera: 'e', ratio: 1 },
+        ]);
+
+        // 'b' fills more of the screen than 'a', so it streams even though 'a' appeared first.
+        expect(active).toEqual(['b', 'c', 'd', 'e']);
+        expect(queued).toEqual(['a']);
+    });
+
+    it('treats a missing or broken ratio as the least visible tile', () => {
+        expect(
+            selectLiveStreams(
+                [
+                    { camera: 'a', ratio: Number.NaN },
+                    { camera: 'b', ratio: 1 },
+                ],
+                1,
+            ),
+        ).toEqual({ active: ['b'], queued: ['a'] });
+
+        expect(
+            selectLiveStreams([
+                { camera: 'a', ratio: 1 },
+                { camera: 'b', ratio: 1 },
+                { camera: 'c', ratio: 1 },
+                { camera: 'd', ratio: 1 },
+                { camera: 'e', ratio: 0 },
+            ]),
+        ).toEqual({ active: ['a', 'b', 'c', 'd'], queued: ['e'] });
+    });
 });
 
 describe('retry backoff', () => {
     it('doubles from one second and caps at thirty', () => {
-        expect([0, 1, 2, 3, 4, 5].map(retryDelay)).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000]);
-        expect(retryDelay(6)).toBe(30_000);
-        expect(retryDelay(30)).toBe(30_000);
-        expect(retryDelay(-1)).toBe(1_000);
+        expect([0, 1, 2, 3, 4, 5].map((attempt) => retryDelay(attempt, 0.5))).toEqual([
+            1_000, 2_000, 4_000, 8_000, 16_000, 30_000,
+        ]);
+        expect(retryDelay(6, 0.5)).toBe(30_000);
+        expect(retryDelay(30, 0.5)).toBe(30_000);
+        expect(retryDelay(-1, 0.5)).toBe(1_000);
+    });
+
+    it('spreads each delay by twenty percent so tiles do not reconnect in lockstep', () => {
+        expect(retryDelay(0, 0)).toBe(800);
+        expect(retryDelay(0, 1)).toBe(1_200);
+        expect(retryDelay(2, 0)).toBe(3_200);
+        expect(retryDelay(2, 1)).toBe(4_800);
+
+        // The jitter never lifts a delay above the cap.
+        expect(retryDelay(5, 1)).toBe(30_000);
+        expect(retryDelay(9, 1)).toBe(30_000);
+    });
+
+    it('stays inside the jitter band for any random value', () => {
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+            const base = Math.min(1_000 * 2 ** attempt, 30_000);
+
+            for (const random of [0, 0.13, 0.5, 0.87, 1, Number.NaN, -1, 42]) {
+                const delay = retryDelay(attempt, random);
+                const spread = Number.isFinite(random) ? Math.min(1, Math.max(0, random)) : 0.5;
+
+                expect(delay, `${attempt}/${random}`).toBeGreaterThanOrEqual(
+                    Math.round(base * 0.8) - 1,
+                );
+                expect(delay, `${attempt}/${random}`).toBeLessThanOrEqual(
+                    Math.min(Math.round(base * (0.8 + 0.4 * spread)), 30_000),
+                );
+            }
+        }
     });
 
     it('stops the automatic retries after five failures', () => {
         expect(shouldRetry(1)).toBe(true);
         expect(shouldRetry(5)).toBe(true);
         expect(shouldRetry(6)).toBe(false);
+    });
+});
+
+describe('socket reconnect plan', () => {
+    it('starts a fresh drop at one second and escalates while the stream keeps dying', () => {
+        const delays: number[] = [];
+        let attempts = 0;
+
+        for (let step = 0; step < 5; step += 1) {
+            const plan = reconnectPlan(attempts, 0, 0.5);
+
+            expect(plan).not.toBeNull();
+            delays.push(plan!.delay);
+            attempts = plan!.attempts;
+        }
+
+        expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000]);
+        expect(reconnectPlan(attempts, 0, 0.5)).toBeNull();
+    });
+
+    it('starts over after a connection that stayed up', () => {
+        expect(reconnectPlan(5, RECONNECT_STABLE_MS, 0.5)).toEqual({ attempts: 1, delay: 1_000 });
+        expect(reconnectPlan(5, 60_000, 0.5)).toEqual({ attempts: 1, delay: 1_000 });
+        expect(reconnectPlan(5, RECONNECT_STABLE_MS - 1, 0.5)).toBeNull();
+    });
+
+    it('treats a broken counter as the first attempt', () => {
+        expect(reconnectPlan(Number.NaN, Number.NaN, 0.5)).toEqual({ attempts: 1, delay: 1_000 });
+    });
+
+    it('jitters every attempt so two tiles never retry together', () => {
+        expect(reconnectPlan(0, 0, 0)?.delay).toBe(800);
+        expect(reconnectPlan(0, 0, 1)?.delay).toBe(1_200);
+        expect(reconnectPlan(2, 0, 0)?.delay).toBe(3_200);
+        expect(reconnectPlan(9, 0, 1)).toBeNull();
     });
 });
 
@@ -157,6 +276,11 @@ describe('live urls', () => {
         expect(fallbackFrameUrl('curte', 2, 720)).toBe(
             '/frigate/api/curte/latest.webp?height=720&ts=2',
         );
+    });
+
+    it('points "last event" at the camera feed, newest first', () => {
+        expect(cameraEventsUrl('curte')).toBe('/events?cameras=curte');
+        expect(cameraEventsUrl('front gate')).toBe('/events?cameras=front%20gate');
     });
 
     it('formats the time to first frame', () => {

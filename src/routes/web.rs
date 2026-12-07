@@ -15,8 +15,7 @@ pub fn routes(route: &mut Router) {
 
         route.get("/", events::index);
         route.get("/events", events::index);
-        // Minimal destination for the grid cards; replaced by the detail page in PBI 016/019.
-        route.inertia("/events/{event}", "Events/Show");
+        route.get("/events/{event}", events::show);
         route.inertia("/about", "About");
 
         route.get("/timeline", timeline::index);
