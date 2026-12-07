@@ -12,8 +12,8 @@ import {
 
 describe('columnsForWidth', () => {
     it('steps from one to three columns at the breakpoints', () => {
-        expect(columnsForWidth(320)).toBe(1);
-        expect(columnsForWidth(559)).toBe(1);
+        expect(columnsForWidth(320)).toBe(2);
+        expect(columnsForWidth(559)).toBe(2);
         expect(columnsForWidth(560)).toBe(2);
         expect(columnsForWidth(899)).toBe(2);
         expect(columnsForWidth(900)).toBe(3);
@@ -27,8 +27,8 @@ describe('rowHeightFor', () => {
         const columns = 3;
         const cell = cellWidthFor(width, columns);
 
-        // 1200 - 2 gaps of 16, split three ways.
-        expect(cell).toBeCloseTo((1200 - 32) / 3, 6);
+        // 1200 minus two gaps, split three ways.
+        expect(cell).toBeCloseTo((1200 - 2 * GRID_GAP) / 3, 6);
         expect(rowHeightFor(width, columns)).toBe(
             Math.round(cell * (9 / 16)) + CARD_INFO_HEIGHT + GRID_GAP,
         );

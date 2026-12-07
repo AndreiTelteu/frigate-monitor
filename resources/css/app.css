@@ -25,23 +25,23 @@
     --font-mono:
         ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
 
-    /* Surfaces — warm graphite, not Frigate's blue-grey. */
-    --color-canvas: #08090c;
-    --color-surface: #0e1015;
-    --color-surface-raised: #151821;
-    --color-surface-overlay: #1b1f2a;
-    --color-line: #232834;
-    --color-line-strong: #5c6577;
+    /* Surfaces — neutral graphite for a phone in a dim room; the one warm accent does the pointing. */
+    --color-canvas: #0b0b0d;
+    --color-surface: #131316;
+    --color-surface-raised: #1b1b20;
+    --color-surface-overlay: #25252c;
+    --color-line: #2a2a31;
+    --color-line-strong: #6e6e7a;
 
     /* Text */
-    --color-fg: #e9ecf3;
-    --color-fg-muted: #9aa3b6;
-    --color-fg-subtle: #7d8aa3;
+    --color-fg: #f2f2f5;
+    --color-fg-muted: #b0b0bb;
+    --color-fg-subtle: #94949f;
 
     /* Accent and status */
-    --color-accent: #8b7cff;
-    --color-accent-strong: #a99dff;
-    --color-accent-fg: #0a0913;
+    --color-accent: #ff9a4d;
+    --color-accent-strong: #ffb27a;
+    --color-accent-fg: #1a0e04;
     --color-danger: #ff6b6b;
     --color-danger-fg: #180708;
     --color-warning: #f6c453;
@@ -106,6 +106,25 @@
         background-color: var(--color-canvas);
         color: var(--color-fg);
         font-family: var(--font-sans);
+        font-size: 1rem;
+        line-height: 1.5;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Thumbs, not cursors: no double-tap zoom delay on anything tappable. */
+    a,
+    button,
+    summary,
+    select,
+    input {
+        touch-action: manipulation;
+    }
+
+    /* 16px inputs: iOS zooms the page on focus below that. */
+    input,
+    select,
+    textarea {
+        font-size: 1rem;
     }
 
     ::selection {

@@ -54,6 +54,7 @@ import {
     type TagItem,
 } from '../../lib/notes';
 import { clipFileName, shareUrl, sharedPosition } from '../../lib/share';
+import { labelName } from '../../lib/labels';
 import { wallTime } from '../../lib/vod';
 import { apiErrorMessage } from '../../lib/api-errors';
 import { formatDuration as formatIntlDuration, formatMoment as formatIntlMoment, t } from '../../i18n';
@@ -1045,12 +1046,12 @@ export default function Show(props: ShowProps) {
                 <div class="flex flex-wrap items-center gap-2">
                     <Link
                         href="/events"
-                        class="rounded-control border border-line-strong bg-surface-raised px-3 py-1.5 text-sm text-fg hover:bg-surface-overlay"
+                        class="inline-flex min-h-11 items-center rounded-control border border-line-strong bg-surface-raised px-4 text-base text-fg hover:bg-surface-overlay"
                     >
                         {t('show.backToEvents')}
                     </Link>
 
-                    <h1 class="text-2xl font-semibold tracking-tight text-fg">{shown().label}</h1>
+                    <h1 class="text-2xl font-semibold tracking-tight text-fg">{labelName(shown().label)}</h1>
                     <Badge tone="neutral">{props.event.camera}</Badge>
                     <When when={shown().end_time === null}>
                         <Badge tone="warning">{t('show.inProgress')}</Badge>
@@ -1070,7 +1071,8 @@ export default function Show(props: ShowProps) {
                         )}
                     </When>
 
-                    <div class="ml-auto flex flex-wrap items-center gap-2">
+                    {/* The player's own previous/next buttons carry this on a phone. */}
+                    <div class="ml-auto hidden flex-wrap items-center gap-2 md:flex">
                         <NeighborLink direction="prev" neighbor={props.neighbors.prev} />
                         <NeighborLink direction="next" neighbor={props.neighbors.next} />
                     </div>
@@ -1140,38 +1142,6 @@ export default function Show(props: ShowProps) {
                                                         }}
                                                     />
 
-                                                    <div
-                                                        class="flex flex-wrap items-center gap-1.5 rounded-panel border border-line bg-surface px-3 py-2"
-                                                        role="group"
-                                                        aria-label={t('show.playbackMode')}
-                                                    >
-                                                        <span class="mr-1 text-2xs tracking-[0.14em] text-fg-subtle uppercase">
-                                                            {t('show.mode')}
-                                                        </span>
-                                                        <For each={PLAYBACK_MODES}>
-                                                            {(value) => (
-                                                                <Button
-                                                                    size="sm"
-                                                                    variant={
-                                                                        mode() === value
-                                                                            ? 'primary'
-                                                                            : 'secondary'
-                                                                    }
-                                                                    aria-pressed={
-                                                                        mode() === value ? 'true' : 'false'
-                                                                    }
-                                                                    title={t(MODE_INFO[value].description)}
-                                                                    onClick={() => changeMode(value)}
-                                                                >
-                                                                    {t(MODE_INFO[value].label)}
-                                                                </Button>
-                                                            )}
-                                                        </For>
-                                                        <span class="ml-auto text-2xs text-fg-subtle">
-                                                            {t(MODE_INFO[mode()].description)}
-                                                        </span>
-                                                    </div>
-
                                                     <Scrubber
                                                         class="rounded-panel border border-line bg-surface px-3 py-2"
                                                         video={video()}
@@ -1183,7 +1153,7 @@ export default function Show(props: ShowProps) {
                                                     <div class="flex flex-wrap items-center gap-2">
                                                         <Button
                                                             variant="secondary"
-                                                            size="sm"
+                                                            class="flex-1"
                                                             disabled={
                                                                 switchDisabled(prevPlan()) || switching()
                                                             }
@@ -1193,7 +1163,7 @@ export default function Show(props: ShowProps) {
                                                         </Button>
                                                         <Button
                                                             variant="secondary"
-                                                            size="sm"
+                                                            class="flex-1"
                                                             disabled={
                                                                 switchDisabled(nextPlan()) || switching()
                                                             }
@@ -1246,17 +1216,58 @@ export default function Show(props: ShowProps) {
                                                         )}
                                                     </When>
 
-                                                    <p class="text-2xs text-fg-subtle">
-                                                        {t('show.buttonsHint')}
-                                                    </p>
-
-                                                    <p class="text-2xs text-fg-subtle">
-                                                        {t('show.shortcutsHint')}
-                                                    </p>
-
-                                                    <p class="font-mono text-2xs break-all text-fg-subtle">
-                                                        {data().hlsUrl}
-                                                    </p>
+                                                    {/* Review modes, hints and the stream URL are for people who
+                                                        tune playback; everyone else just presses play. */}
+                                                    <details class="group rounded-panel border border-line bg-surface">
+                                                        <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 text-sm font-medium text-fg-muted marker:hidden">
+                                                            {t('show.playbackOptions')}
+                                                            <span aria-hidden="true" class="transition-transform group-open:rotate-90">
+                                                                ›
+                                                            </span>
+                                                        </summary>
+                                                        <div class="space-y-3 border-t border-line p-4">
+                                                            <div
+                                                                class="flex flex-wrap items-center gap-2"
+                                                                role="group"
+                                                                aria-label={t('show.playbackMode')}
+                                                            >
+                                                                <span class="mr-1 text-sm text-fg-subtle">
+                                                                    {t('show.mode')}
+                                                                </span>
+                                                                <For each={PLAYBACK_MODES}>
+                                                                    {(value) => (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant={
+                                                                                mode() === value
+                                                                                    ? 'primary'
+                                                                                    : 'secondary'
+                                                                            }
+                                                                            aria-pressed={
+                                                                                mode() === value ? 'true' : 'false'
+                                                                            }
+                                                                            title={t(MODE_INFO[value].description)}
+                                                                            onClick={() => changeMode(value)}
+                                                                        >
+                                                                            {t(MODE_INFO[value].label)}
+                                                                        </Button>
+                                                                    )}
+                                                                </For>
+                                                            </div>
+                                                            <p class="text-sm text-fg-muted">
+                                                                {t(MODE_INFO[mode()].description)}
+                                                            </p>
+                                                            <p class="text-sm text-fg-subtle">
+                                                                {t('show.buttonsHint')}
+                                                            </p>
+                                                            <p class="text-sm text-fg-subtle">
+                                                                {t('show.shortcutsHint')}
+                                                            </p>
+                                                            <p class="font-mono text-2xs break-all text-fg-subtle">
+                                                                {data().hlsUrl}
+                                                            </p>
+                                                        </div>
+                                                    </details>
                                                 </div>
                                             )}
                                         </When>

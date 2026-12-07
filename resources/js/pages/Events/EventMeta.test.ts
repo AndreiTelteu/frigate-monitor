@@ -45,7 +45,8 @@ describe('EventMeta', () => {
         const { container } = panel(EVENT);
 
         expectText('curte');
-        expectText('person');
+        // The label is shown in the viewer's language, not as Frigate's raw `person`.
+        expectText('Person');
         expectText('alice');
         expectText('driveway');
         expectText('garden');

@@ -5,17 +5,14 @@
  * the virtualizer estimate positions without measuring: no layout shift while thumbnails load.
  */
 
-/** Gap between cells and between rows, matching the `gap-4` used by the grid. */
-export const GRID_GAP = 16;
+/** Gap between cells and between rows, a hairline of canvas between tiles. */
+export const GRID_GAP = 6;
 
-/** The caption strip below the thumbnail: label, camera, time/score, in fixed-height slots. */
-export const CARD_INFO_HEIGHT = 80;
+/** The caption now overlays the thumbnail, so the strip below it is zero; kept so row maths stay explicit. */
+export const CARD_INFO_HEIGHT = 0;
 
 export function columnsForWidth(width: number): number {
-    if (width < 560) {
-        return 1;
-    }
-
+    // Two per row from the smallest phone up: thumbnails carry the list, not captions.
     if (width < 900) {
         return 2;
     }

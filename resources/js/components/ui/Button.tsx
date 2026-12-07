@@ -19,8 +19,9 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-    sm: 'h-8 px-2.5 text-xs',
-    md: 'h-9 px-3.5 text-sm',
+    // 44px+ on a phone (the touch-target floor); the compact heights return from `md` up.
+    sm: 'h-11 px-3.5 text-sm md:h-9 md:px-3 md:text-xs',
+    md: 'h-12 px-5 text-base md:h-10 md:px-4 md:text-sm',
 };
 
 export type ButtonProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & {

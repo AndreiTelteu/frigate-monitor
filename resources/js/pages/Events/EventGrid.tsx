@@ -12,13 +12,12 @@ import {
 } from 'solid-js';
 
 import Badge from '../../components/ui/Badge';
-import LabelBadge from '../../components/ui/LabelBadge';
 import Thumbnail from '../../components/ui/Thumbnail';
-import { cx } from '../../lib/classes';
 import type { EventCardData } from '../../lib/events';
 import { isLiveEvent } from '../../lib/events-store';
+import { labelName } from '../../lib/labels';
 import { hasPriority, liveThumbnailUrl } from '../../lib/thumbnails';
-import { formatMoment, formatNumber, t } from '../../i18n';
+import { formatFriendlyMoment, formatNumber, t } from '../../i18n';
 
 import { GRID_GAP, rowCountFor, rowHeightFor, rowRangeFor, columnsForWidth } from './grid';
 
@@ -33,13 +32,9 @@ export type EventGridProps = {
 };
 
 const CARD =
-    'group block overflow-hidden rounded-panel border border-line bg-surface outline-none ' +
+    'group relative block overflow-hidden rounded-control border border-line bg-surface outline-none ' +
     'transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent ' +
     'focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
-
-function formatTime(epoch: number): string {
-    return formatMoment(epoch);
-}
 
 function formatDuration(start: number, end: number | null): string {
     if (end === null) {
@@ -362,10 +357,6 @@ function EventCard(props: EventCardProps) {
     });
 
     const live = () => isLiveEvent(props.event);
-    const score = () =>
-        props.event.top_score === null
-            ? null
-            : formatNumber(props.event.top_score, { minimum: 2, maximum: 2 });
 
     return (
         <Link
@@ -397,22 +388,20 @@ function EventCard(props: EventCardProps) {
                 />
             </Show>
 
-            <div class="flex h-20 flex-col gap-1 overflow-hidden px-3 py-2">
-                <div class="flex items-center justify-between gap-2">
-                    <LabelBadge label={props.event.label} class="truncate" />
-                    <Show when={live()}>
-                        <Badge tone="warning">{t('events.card.live')}</Badge>
-                    </Show>
-                </div>
-                <p class="truncate text-xs text-fg-muted">
-                    {props.event.camera} · {formatTime(props.event.start_time)}
+            <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pt-8 pb-2">
+                <span class="sr-only">{labelName(props.event.label)} </span>
+                <p class="truncate text-sm font-semibold text-white">
+                    {formatFriendlyMoment(props.event.start_time)}
                 </p>
-                <p class={cx('truncate text-2xs text-fg-muted')}>
-                    {formatDuration(props.event.start_time, props.event.end_time)}
-                    <Show when={score() !== null}> {` · ${t('events.card.score', { score: score() ?? '' })}`}</Show>
-                    <Show when={props.event.has_clip}> {` · ${t('events.card.clip')}`}</Show>
+                <p class="truncate text-xs text-white/80">
+                    {props.event.camera} · {formatDuration(props.event.start_time, props.event.end_time)}
                 </p>
             </div>
+            <Show when={live()}>
+                <Badge tone="warning" class="absolute top-2 left-2 bg-black/60">
+                    {t('events.card.live')}
+                </Badge>
+            </Show>
         </Link>
     );
 }

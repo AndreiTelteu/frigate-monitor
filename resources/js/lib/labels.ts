@@ -7,6 +7,8 @@
  * everywhere and unknown labels degrade to one neutral colour.
  */
 
+import { t, type MessageKey } from '../i18n';
+
 export type LabelStyle = {
     color: string;
     backgroundColor: string;
@@ -64,6 +66,13 @@ export function labelStyle(label: string): LabelStyle {
         backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)`,
         borderColor: `color-mix(in srgb, ${color} 42%, transparent)`,
     };
+}
+
+/** The label in the viewer's language (`person` -> `Persoană`); unknown labels fall back to the humanised raw name. */
+export function labelName(label: string): string {
+    const key = normalizeLabel(label);
+
+    return key in LABEL_TOKENS ? t(`label.${key}` as MessageKey) : labelDisplayName(label);
 }
 
 /** Human label for display: `license_plate` -> `license plate`. */

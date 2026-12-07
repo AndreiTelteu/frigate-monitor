@@ -205,6 +205,31 @@ export function formatMoment(epoch: number): string {
     return dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(epoch * 1000));
 }
 
+/**
+ * "Azi, 13:18" / "Ieri, 20:41" / "3 dec., 09:05": the way a person says when something happened.
+ * `now` is a seam for tests.
+ */
+export function formatFriendlyMoment(epoch: number, now: Date = new Date()): string {
+    locale();
+
+    const moment = new Date(epoch * 1000);
+    const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const daysAgo = Math.round((dayStart(now) - dayStart(moment)) / 86_400_000);
+    const time = formatHour(epoch);
+
+    if (daysAgo === 0) {
+        return t('time.dayAt', { day: t('time.today'), time });
+    }
+
+    if (daysAgo === 1) {
+        return t('time.dayAt', { day: t('time.yesterday'), time });
+    }
+
+    const day = dateFormat({ day: 'numeric', month: 'short' }).format(moment);
+
+    return t('time.dayAt', { day, time });
+}
+
 /** Same, with seconds: used where two moments of the same event must be distinguishable. */
 export function formatMomentFull(epoch: number): string {
     locale();

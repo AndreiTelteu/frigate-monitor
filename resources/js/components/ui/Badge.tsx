@@ -5,7 +5,7 @@ import { cx } from '../../lib/classes';
 export type BadgeTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'info';
 
 const BASE =
-    'inline-flex items-center gap-1.5 rounded-pill border px-2 py-0.5 text-2xs font-medium whitespace-nowrap';
+    'inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap';
 
 const TONES: Record<BadgeTone, string> = {
     neutral: 'border-line-strong bg-white/5 text-fg-muted',

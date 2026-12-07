@@ -371,9 +371,9 @@ describe('Events/Index keyboard and ARIA', () => {
         mount();
 
         // The thumbnail is decorative inside the link, so the camera and the label come from the
-        // caption exactly once — no doubled "car curte" from an alt text.
-        expect(screen.getByRole('link', { name: /^car curte · / })).toBeTruthy();
-        expect(screen.getByRole('link', { name: /^dog curte · / })).toBeTruthy();
+        // caption exactly once — no doubled "Car … curte" from an alt text.
+        expect(screen.getByRole('link', { name: /^Car .*curte · / })).toBeTruthy();
+        expect(screen.getByRole('link', { name: /^Dog .*curte · / })).toBeTruthy();
     });
 
     it('moves the tab stop with the arrow keys, Home and End', () => {

@@ -1,10 +1,11 @@
-import { router } from 'inertia-adapter-solid';
+import { Link, router } from 'inertia-adapter-solid';
 import {
     createEffect,
     createMemo,
     createResource,
     createSignal,
     createUniqueId,
+    For,
     onCleanup,
     onMount,
     Show,
@@ -35,14 +36,35 @@ import {
     type EventSourceFactory,
     type StreamedEvent,
 } from '../../lib/events-store';
+import { cx } from '../../lib/classes';
 import { LruCache } from '../../lib/lru';
 import { readHoverPreview } from '../../lib/settings';
 import { hoverPreviewWarning } from '../../lib/thumbnails';
-import { formatMoment, t } from '../../i18n';
+import { formatMoment, t, type MessageKey } from '../../i18n';
 
 import EventGrid from './EventGrid';
 import FilterBar from './FilterBar';
-import { draftFromFilters, emptyDraft, filtersFromDraft, isDraftEmpty, type FilterDraft } from './filters';
+import {
+    draftFromFilters,
+    emptyDraft,
+    filtersFromDraft,
+    isDraftEmpty,
+    epochToLocalInput,
+    type FilterDraft,
+} from './filters';
+
+const CHIP =
+    'inline-flex min-h-11 shrink-0 items-center rounded-pill border px-4 text-sm font-medium whitespace-nowrap ' +
+    'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+
+function chipClass(selected: boolean): string {
+    return cx(
+        CHIP,
+        selected
+            ? 'border-accent bg-accent text-accent-fg'
+            : 'border-line-strong bg-surface-raised text-fg hover:bg-surface-overlay',
+    );
+}
 
 /** Pages held in memory across filter changes, scroll-backs and detail-page round trips. */
 const pageCache = new LruCache<string, EventPage>(20);
@@ -306,13 +328,11 @@ export default function Index(props: EventsPageProps) {
     // Unique per page instance: the results region points at this id for its keyboard hint.
     const helpId = createUniqueId();
 
-    // A phone shows events first: the filter panel is taller than the viewport, so it starts
-    // folded. Desktop keeps it open. jsdom has no matchMedia, so tests keep the panel visible.
-    const wideScreen = () =>
-        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-            ? window.matchMedia('(min-width: 768px)').matches
-            : true;
-    const [filtersOpen, setFiltersOpen] = createSignal(wideScreen());
+    // The full filter panel is for people who know what they are looking for, so it starts folded
+    // at every width; the quick chips above it cover the common cases. jsdom has no matchMedia,
+    // so tests keep the panel visible.
+    const hasMatchMedia = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+    const [filtersOpen, setFiltersOpen] = createSignal(!hasMatchMedia());
 
     // The Settings page owns this preference; reading it on mount is enough because a change there
     // is followed by a navigation back here.
@@ -566,15 +586,10 @@ export default function Index(props: EventsPageProps) {
 
     return (
         <AppLayout>
-            <section class="space-y-4">
+            <section class="space-y-5">
                 <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h1 class="text-2xl font-semibold tracking-tight text-fg">{t('events.title')}</h1>
-                    <p class="text-sm text-fg-muted">
-                        {t('events.summary', {
-                            matching: t('events.matching', { count: props.counts.total }),
-                            loaded: t('events.loaded', { count: items().length }),
-                        })}
-                    </p>
+                    <h1 class="text-3xl font-semibold tracking-tight text-balance text-fg">{t('events.title')}</h1>
+                    <p class="text-base text-fg-muted">{t('events.count', { count: props.counts.total })}</p>
                     <Show when={page.loading}>
                         <span class="text-xs text-fg-muted" role="status" aria-live="polite">
                             {t('events.loadingMore')}
@@ -615,17 +630,47 @@ export default function Index(props: EventsPageProps) {
                     )}
                 </Show>
 
-                {/* On a phone the filter panel is taller than the screen, so it starts collapsed:
-                    opening the page should show events, not form controls. Desktop keeps it open. */}
+                <Link
+                    href="/live"
+                    class="flex min-h-16 items-center gap-3 rounded-panel border border-accent/40 bg-accent/10 px-4 py-3 transition-colors hover:bg-accent/15"
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        width="28"
+                        height="28"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.75"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                        class="shrink-0 text-accent"
+                    >
+                        <rect x="3" y="6.5" width="12.5" height="11" rx="3" />
+                        <path d="m15.5 10.5 5-2.5v8l-5-2.5" />
+                    </svg>
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-base font-semibold text-fg">{t('events.liveCta')}</span>
+                        <span class="block text-sm text-fg-muted">{t('events.liveCtaHint')}</span>
+                    </span>
+                    <span aria-hidden="true" class="text-xl text-accent">
+                        ›
+                    </span>
+                </Link>
+
+                <QuickFilters draft={draft()} onChange={(next) => apply(next, true)} />
+
+                {/* The full filter form is for people who already know what they want: opening the
+                    page should show events, not form controls. */}
                 <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
-                    class="self-start md:hidden"
+                    class="self-start"
                     aria-expanded={filtersOpen()}
                     aria-controls="event-filters"
                     onClick={() => setFiltersOpen(!filtersOpen())}
                 >
-                    {filtersOpen() ? t('events.hideFilters') : t('events.showFilters')}
+                    {filtersOpen() ? t('events.filter.fewerOptions') : t('events.filter.moreOptions')}
                 </Button>
 
                 <Show when={filtersOpen()}>
@@ -699,7 +744,7 @@ export default function Index(props: EventsPageProps) {
                     </Show>
                 </Show>
 
-                <p id={helpId} class="text-2xs text-fg-muted">
+                <p id={helpId} class="sr-only">
                     {t('events.keyboardHelp')}
                 </p>
                 <p class="sr-only" role="status" aria-live="polite">
@@ -707,6 +752,71 @@ export default function Index(props: EventsPageProps) {
                 </p>
             </section>
         </AppLayout>
+    );
+}
+
+/** Day chips, newest first: how many days back from today each one starts. */
+const DAY_CHIPS: Array<{ back: number; label: MessageKey }> = [
+    { back: 0, label: 'events.day.today' },
+    { back: 1, label: 'events.day.yesterday' },
+    { back: 2, label: 'events.day.2' },
+    { back: 3, label: 'events.day.3' },
+];
+
+function dayBounds(back: number): { after: string; before: string } {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - back);
+
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+
+    return {
+        after: epochToLocalInput(Math.floor(start.getTime() / 1000)),
+        // "Today" and every later day stay open-ended only for today; older days close at midnight.
+        before: back === 0 ? '' : epochToLocalInput(Math.floor(end.getTime() / 1000)),
+    };
+}
+
+/**
+ * The one question a beginner asks of the list — "when?" — as big tap targets in a swipeable row.
+ * Kind and camera filters stay in the full form behind "More options".
+ */
+function QuickFilters(props: { draft: FilterDraft; onChange: (next: FilterDraft) => void }) {
+    const noDay = () => props.draft.after === '' && props.draft.before === '';
+    const isDay = (back: number) => {
+        const bounds = dayBounds(back);
+
+        return props.draft.after === bounds.after && props.draft.before === bounds.before;
+    };
+
+    return (
+        <div
+            role="group"
+            aria-label={t('events.filter.dayGroup')}
+            class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+        >
+            <button
+                type="button"
+                class={chipClass(noDay())}
+                aria-pressed={noDay() ? 'true' : 'false'}
+                onClick={() => props.onChange({ ...props.draft, after: '', before: '' })}
+            >
+                {t('events.filter.all')}
+            </button>
+            <For each={DAY_CHIPS}>
+                {(chip) => (
+                    <button
+                        type="button"
+                        class={chipClass(isDay(chip.back))}
+                        aria-pressed={isDay(chip.back) ? 'true' : 'false'}
+                        onClick={() => props.onChange({ ...props.draft, ...dayBounds(chip.back) })}
+                    >
+                        {t(chip.label)}
+                    </button>
+                )}
+            </For>
+        </div>
     );
 }
 
