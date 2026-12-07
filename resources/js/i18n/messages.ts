@@ -144,6 +144,8 @@ export const en = {
     'events.emptySync.title': 'No events match these filters',
     'events.emptySync.description': 'The sync has not written any events yet.',
     'events.resetFilters': 'Reset filters',
+    'events.showFilters': 'Filters',
+    'events.hideFilters': 'Hide filters',
     'events.keyboardHelp':
         'Arrow keys move between cards, Enter opens the event, Tab enters and leaves the grid.',
     'events.loadedAnnounce': {
@@ -743,6 +745,8 @@ export const ro: Record<MessageKey, Message> = {
     'events.emptySync.title': 'Niciun eveniment nu corespunde filtrelor',
     'events.emptySync.description': 'Sincronizarea nu a scris încă niciun eveniment.',
     'events.resetFilters': 'Resetează filtrele',
+    'events.showFilters': 'Filtre',
+    'events.hideFilters': 'Ascunde filtrele',
     'events.keyboardHelp':
         'Săgețile mută între carduri, Enter deschide evenimentul, Tab intră și iese din grilă.',
     'events.loadedAnnounce': {

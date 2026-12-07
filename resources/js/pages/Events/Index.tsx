@@ -306,6 +306,14 @@ export default function Index(props: EventsPageProps) {
     // Unique per page instance: the results region points at this id for its keyboard hint.
     const helpId = createUniqueId();
 
+    // A phone shows events first: the filter panel is taller than the viewport, so it starts
+    // folded. Desktop keeps it open. jsdom has no matchMedia, so tests keep the panel visible.
+    const wideScreen = () =>
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia('(min-width: 768px)').matches
+            : true;
+    const [filtersOpen, setFiltersOpen] = createSignal(wideScreen());
+
     // The Settings page owns this preference; reading it on mount is enough because a change there
     // is followed by a navigation back here.
     const [hoverPreview] = createSignal(readHoverPreview(typeof window === 'undefined' ? null : window.localStorage));
@@ -607,17 +615,34 @@ export default function Index(props: EventsPageProps) {
                     )}
                 </Show>
 
-                <FilterBar
-                    draft={draft()}
-                    cameras={props.cameras}
-                    labels={props.labels}
-                    labelCounts={props.counts.labels}
+                {/* On a phone the filter panel is taller than the screen, so it starts collapsed:
+                    opening the page should show events, not form controls. Desktop keeps it open. */}
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    class="self-start md:hidden"
+                    aria-expanded={filtersOpen()}
+                    aria-controls="event-filters"
+                    onClick={() => setFiltersOpen(!filtersOpen())}
+                >
+                    {filtersOpen() ? t('events.hideFilters') : t('events.showFilters')}
+                </Button>
+
+                <Show when={filtersOpen()}>
+                    <div id="event-filters">
+                    <FilterBar
+                        draft={draft()}
+                        cameras={props.cameras}
+                        labels={props.labels}
+                        labelCounts={props.counts.labels}
                     onChange={apply}
                     onReset={reset}
-                    savedViews={props.savedViews}
-                    query={filtersToQuery(filtersFromDraft(draft(), props.filters))}
-                    csrfToken={props.csrfToken}
-                />
+                        savedViews={props.savedViews}
+                        query={filtersToQuery(filtersFromDraft(draft(), props.filters))}
+                        csrfToken={props.csrfToken}
+                    />
+                    </div>
+                </Show>
 
                 <Show when={hoverPreview()}>
                     <div

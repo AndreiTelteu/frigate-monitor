@@ -87,7 +87,7 @@ export default function AppLayout(props: { children: JSX.Element }) {
 
                     <LocaleSwitch class="ml-auto sm:ml-0" />
 
-                    <span class="truncate text-2xs tracking-[0.18em] text-fg-subtle uppercase sm:ml-auto">
+                    <span class="hidden truncate text-2xs tracking-[0.18em] text-fg-subtle uppercase sm:ml-auto sm:inline">
                         {page.props.name}
                     </span>
                 </div>

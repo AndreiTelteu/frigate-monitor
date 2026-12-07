@@ -198,10 +198,10 @@ export default function TimelineView(props: TimelinePageProps) {
                             onChange={(event) => go(props.camera, event.currentTarget.value)}
                         >
                             <Show when={!props.recordingsSummary.includes(props.day)}>
-                                <option value={props.day}>{props.day}</option>
+                                <option value={props.day} selected={true}>{props.day}</option>
                             </Show>
                             <For each={[...props.recordingsSummary].sort().reverse()}>
-                                {(day) => <option value={day}>{day}</option>}
+                                {(day) => <option value={day} selected={day === props.day}>{day}</option>}
                             </For>
                         </Select>
                         <Button
