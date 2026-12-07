@@ -32,7 +32,7 @@ export type EventFilters = {
     offset: number;
 };
 
-/** One row of `GET /api/events` (snake_case, as the JSON endpoint sends it) plus the page-built
+/** One row of `GET /api/events` (snake_case, as the JSON endpoint sends it) plus the server-built
  * thumbnail proxy path. */
 export type EventCardData = {
     id: string;
@@ -49,6 +49,8 @@ export type EventCardData = {
     plus_id: string | null;
     box: unknown;
     data: Record<string, unknown>;
+    /** Built by the server as `thumbnail.jpg`; the grid ignores it and derives `thumbnail.webp` from
+     * `id` via `lib/thumbnails.ts`, so every card follows one proxy convention. */
     thumbnailUrl: string;
 };
 

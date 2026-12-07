@@ -13,6 +13,7 @@ import {
 
 import Badge from '../../components/ui/Badge';
 import LabelBadge from '../../components/ui/LabelBadge';
+import Thumbnail from '../../components/ui/Thumbnail';
 import { cx } from '../../lib/classes';
 import type { EventCardData } from '../../lib/events';
 import { labelDisplayName } from '../../lib/labels';
@@ -21,6 +22,8 @@ import { GRID_GAP, rowCountFor, rowHeightFor, rowRangeFor, columnsForWidth } fro
 
 export type EventGridProps = {
     items: EventCardData[];
+    /** Off by default; enabling it makes every hover start an ffmpeg job on the NVR. */
+    hoverPreview?: boolean;
 };
 
 const CARD =
@@ -231,6 +234,9 @@ export default function EventGrid(props: EventGridProps) {
                                 transform: `translateY(${row.start - margin()}px)`,
                                 gap: `${GRID_GAP}px`,
                                 'grid-template-columns': `repeat(${columns()}, minmax(0, 1fr))`,
+                                // The virtualizer already skips off-screen rows; this also lets the
+                                // browser skip the overscan rows it did render.
+                                'content-visibility': 'auto',
                             }}
                         >
                             <Index each={cards()}>
@@ -241,6 +247,7 @@ export default function EventGrid(props: EventGridProps) {
                                         <EventCard
                                             event={item()}
                                             index={index()}
+                                            hoverPreview={props.hoverPreview ?? false}
                                             tabIndex={roving() === index() ? 0 : -1}
                                             onFocus={() => setActive(index())}
                                             onKeyDown={(event) => onKeyDown(event, index())}
@@ -262,6 +269,7 @@ export default function EventGrid(props: EventGridProps) {
 type EventCardProps = {
     event: EventCardData;
     index: number;
+    hoverPreview: boolean;
     tabIndex: number;
     height: number;
     onFocus: () => void;
@@ -298,29 +306,12 @@ function EventCard(props: EventCardProps) {
             class={CARD}
             style={{ height: `${props.height}px` }}
         >
-            <div class="aspect-video w-full overflow-hidden bg-surface-raised">
-                <Show
-                    when={props.event.thumbnailUrl}
-                    fallback={
-                        <div class="flex h-full items-center justify-center text-2xs text-fg-subtle">
-                            no thumbnail
-                        </div>
-                    }
-                >
-                    <img
-                        src={props.event.thumbnailUrl}
-                        alt={`${props.event.camera} ${labelDisplayName(props.event.label)}`}
-                        width="640"
-                        height="360"
-                        loading="lazy"
-                        decoding="async"
-                        class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-                        onError={(event) => {
-                            event.currentTarget.style.visibility = 'hidden';
-                        }}
-                    />
-                </Show>
-            </div>
+            <Thumbnail
+                eventId={props.event.id}
+                alt={`${props.event.camera} ${labelDisplayName(props.event.label)}`}
+                index={props.index}
+                hoverPreview={props.hoverPreview}
+            />
 
             <div class="flex h-20 flex-col gap-1 overflow-hidden px-3 py-2">
                 <div class="flex items-center justify-between gap-2">

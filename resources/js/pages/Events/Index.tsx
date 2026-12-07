@@ -26,6 +26,7 @@ import {
     type EventFilters,
 } from '../../lib/events';
 import { LruCache } from '../../lib/lru';
+import { HOVER_PREVIEW_ENABLED, HOVER_PREVIEW_WARNING } from '../../lib/thumbnails';
 
 import EventGrid from './EventGrid';
 import FilterBar from './FilterBar';
@@ -355,6 +356,16 @@ export default function Index(props: EventPageProps) {
                     onReset={reset}
                 />
 
+                <Show when={HOVER_PREVIEW_ENABLED}>
+                    <div
+                        class="flex flex-wrap items-center gap-2 rounded-panel border border-warning/40 bg-warning/8 px-3 py-2"
+                        role="status"
+                    >
+                        <Badge tone="warning">Hover previews</Badge>
+                        <p class="text-xs text-fg-muted">{HOVER_PREVIEW_WARNING}</p>
+                    </div>
+                </Show>
+
                 <Show when={error()}>
                     {(failure) => (
                         <div class="flex flex-wrap items-center gap-3">
@@ -394,7 +405,7 @@ export default function Index(props: EventPageProps) {
                             </Show>
                         }
                     >
-                        <EventGrid items={items()} />
+                        <EventGrid items={items()} hoverPreview={HOVER_PREVIEW_ENABLED} />
                     </Show>
                 </Show>
 

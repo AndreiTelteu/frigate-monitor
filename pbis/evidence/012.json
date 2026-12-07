@@ -1,0 +1,11 @@
+{
+  "id": "012",
+  "criteriaSatisfied": true,
+  "result": "One module builds every thumbnail URL as /frigate/api/events/{id}/thumbnail.webp (proxy path, never direct to Frigate, never through Rust), and Thumbnail.tsx renders it in a fixed 16:9 box with explicit width/height, decoding=async, loading/fetchpriority derived from hasPriority(index) for the first four cards, and an aria-hidden placeholder in the same box on 404/500/decode failure. src is a memo on eventId so a re-render never re-requests the image. Rows carry content-visibility: auto, which does not conflict with the virtualizer because it never measures the DOM. Hover preview is off by default, mounts preview.gif only after 400ms of real hover and unmounts on leave or error, so ffmpeg is not started by a mouse crossing the grid, and the CPU warning renders only when the setting is on. Verified in a real browser: cards 0-2 eager with high priority, card index 3 forced to 404 rendered the placeholder, the rest lazy with no priority attribute, and cumulative layout shift of 0.0001.",
+  "limitations": "No Playwright spec was committed (no CI, ~130MB browser for one file), so the browser check ran from a temp directory and is not reproducible via npm test. The first four cards use loading=eager rather than lazy to satisfy the PBI's own 'first four load eagerly' test criterion; everything after is lazy. The hover-preview switch belongs to PBI 025 (Settings), which must replace the constant with a persisted preference. The Rust playback payload still emits a thumbnailUrl with .jpg that the grid now ignores, so two conventions exist until that is aligned. Behaviour was verified through nginx; Frigate serves both .jpg and .webp on 0.18.4.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"]
+  ]
+}
