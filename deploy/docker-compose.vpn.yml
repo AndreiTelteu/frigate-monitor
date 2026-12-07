@@ -7,7 +7,7 @@
 #                  -f deploy/docker-compose.vpn.yml up -d --build
 #
 # Diferența față de producția cu TLS: nginx NU termină TLS aici. Cine expune aplicația
-# (Pangolin, un reverse proxy de pe router, un tunel WireGuard) are deja un certificat
+# (un reverse proxy extern, Netbird, un tunel WireGuard) are deja un certificat
 # valid, iar un al doilea strat self-signed ar produce doar avertisamente în browser.
 # Portul public e HTTP simplu, legat implicit pe toate interfețele — firewall-ul hostului
 # și VPN-ul rămân singura poartă, exact ca la Frigate pe 5000.

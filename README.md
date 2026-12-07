@@ -70,7 +70,9 @@ Stack-ul de producție e un compose separat care se alătură rețelei Frigate �
 docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
 ```
 
-Pentru un host accesibil doar prin VPN (TLS terminat de Pangolin/WireGuard), se adaugă și [`deploy/docker-compose.vpn.yml`](deploy/docker-compose.vpn.yml).
+Pentru un host accesibil doar prin VPN (TLS terminat de un reverse proxy extern sau de Netbird), se adaugă și [`deploy/docker-compose.vpn.yml`](deploy/docker-compose.vpn.yml).
+
+Instanța de producție e în rețeaua **Netbird**: `https://nvr-cogealac.dn.onlinedigital.ro` → `100.116.148.12:8088`.
 
 - [`deploy/bootstrap.sh`](deploy/bootstrap.sh) — primul deploy, idempotent: `.env` generat, build, migrări, primul cont.
 - [`deploy/update.sh`](deploy/update.sh) — pentru cron: nu face nimic dacă upstream nu are commit nou; altfel rebuild, migrare și **rollback automat** dacă aplicația nu devine sănătoasă.

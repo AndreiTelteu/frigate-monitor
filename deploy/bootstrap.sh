@@ -152,4 +152,4 @@ echo "bootstrap: gata"
 compose ps
 echo
 echo "  aplicația:  http://<host>:${HTTP_PORT}  (login: ${ADMIN_EMAIL:-vezi .env})"
-echo "  următorul pas: expune portul ${HTTP_PORT} prin VPN/Pangolin și verifică /up"
+echo "  următorul pas: expune portul ${HTTP_PORT} prin VPN (Netbird) și verifică /up"

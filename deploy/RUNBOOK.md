@@ -4,6 +4,10 @@ Stack-ul de producție: **app** (binar Rust) + **nginx** (TLS, media/live, SSE) 
 **Postgres 16** + **Redis 7**, pe același host cu Frigate. Acces doar din LAN/VPN;
 nu există expunere publică în v1.
 
+> **Producție (2026-12):** hostul e în rețeaua Netbird (`nvr-cogealac.nb.test`,
+> `100.116.148.12`), aplicația se deschide la `https://nvr-cogealac.dn.onlinedigital.ro`,
+> iar `ssh nvr` intră direct pe IP-ul Netbird. Pangolin nu mai e folosit.
+
 > Citește §1 și §3 înainte de primul deploy. Pentru dezvoltare (fără app/nginx în
 > compose, Postgres/Redis pe host) vezi `deploy/README.md`.
 
