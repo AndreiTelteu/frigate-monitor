@@ -1,0 +1,12 @@
+{
+  "id": "022",
+  "criteriaSatisfied": true,
+  "result": "A sync worker runs at boot on three cadences (config 60s, incremental 15s, 24h reconcile hourly), guarded by a pg_try_advisory_lock held on a private connection so the framework's single-connection test pool cannot deadlock and a dropped connection always releases the lock. Redis is not on the critical path: with REDIS_URL pointed at a closed port the worker still syncs. Backfill paginates time windows with sort=date_asc and limit=100, overlapping each window by 1 ms because Frigate's after/before are strict, and dedupes ids before writing in 1000-row batches with one transaction per batch. Camera isolation is per camera, not per batch, so one failing camera cannot drop the healthy ones. Exponential backoff with capped 15s*2^n, and sync:run/sync:rebuild/sync:purge/sync:status commands plus GET /api/health. Live proof against the real NVR: 224 rows backfilled over 30 days matching Frigate's own count exactly, 224 distinct ids, then purged.",
+  "limitations": "The /api/events ETag moves every cycle on an idle camera because the 60s incremental overlap re-upserts the newest event and bumps updated_at; the proper fix is a conditional upsert in models/event.rs and is deferred. /api/health only reflects cycles in the current process, since state is in memory. sync_targets() adopts FRIGATE_URL while frigate_servers is empty, which should move into the settings PBI. Two-process exclusion is proven with a second advisory-lock session in-process, not with two binaries. Ctrl+C shutdown is untested. Frigate-down backoff is covered by wiremock, not live. The dev database keeps one frigate_servers and one cameras row as legitimate derived configuration; all event rows were purged.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "sync"],
+    ["cargo", "test"]
+  ]
+}
