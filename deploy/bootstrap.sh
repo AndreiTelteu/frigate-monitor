@@ -117,7 +117,7 @@ compose run --rm --no-deps app ./frigate-monitor migrate --force
 users="$(compose exec -T postgres psql -U frigate_monitor -d frigate_monitor -tAc 'select count(*) from users' | tr -d '[:space:]')"
 if [ "$users" = "0" ]; then
     echo "bootstrap: creez primul cont din ADMIN_*"
-    compose run --rm --no-deps app ./frigate-monitor db:seed
+    compose run --rm --no-deps app ./frigate-monitor db:seed --force
 else
     echo "bootstrap: există deja $users cont(uri), nu rulez seeder-ul"
 fi
