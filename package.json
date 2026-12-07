@@ -7,6 +7,8 @@
         "dev:queue": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- queue:work\"",
         "dev:vite": "vite",
         "build": "vite build",
+        "test": "vitest run",
+        "test:watch": "vitest",
         "types:check": "tsc --noEmit"
     },
     "dependencies": {
@@ -21,12 +23,15 @@
     },
     "devDependencies": {
         "@solidjs/meta": "^0.29.4",
+        "@solidjs/testing-library": "^0.8.10",
         "@types/node": "^22.13.5",
         "concurrently": "^10.0.6",
         "inertia-adapter-solid": "1.0.0-beta.9",
+        "jsdom": "^29.1.1",
         "laravel-vite-plugin": "^3.2.0",
         "nodemon": "3.1.11",
-        "vite-plugin-solid": "^2.11.17"
+        "vite-plugin-solid": "^2.11.17",
+        "vitest": "^5.1.2"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"

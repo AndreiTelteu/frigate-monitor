@@ -6,9 +6,138 @@
 @source not '../../storage';
 @source not '../../target';
 
+/*
+ * Design tokens (PBI 007).
+ *
+ * This is the single Tailwind v4 entry point, so the tokens live here instead of
+ * resources/js/styles/app.css: one pipeline, one import, no duplicated @theme block.
+ * Each `@theme` entry generates the matching utilities (`bg-surface`, `text-fg-muted`,
+ * `border-line`, `rounded-panel`, `shadow-panel`, `text-2xs`, ...) and is also emitted
+ * as a CSS custom property, so primitives can use either form.
+ *
+ * Dark is the only theme: the app is a review tool, not a marketing site.
+ */
 @theme {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+    --font-mono:
+        ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+
+    /* Surfaces — warm graphite, not Frigate's blue-grey. */
+    --color-canvas: #08090c;
+    --color-surface: #0e1015;
+    --color-surface-raised: #151821;
+    --color-surface-overlay: #1b1f2a;
+    --color-line: #232834;
+    --color-line-strong: #343b4b;
+
+    /* Text */
+    --color-fg: #e9ecf3;
+    --color-fg-muted: #9aa3b6;
+    --color-fg-subtle: #677187;
+
+    /* Accent and status */
+    --color-accent: #8b7cff;
+    --color-accent-strong: #a99dff;
+    --color-accent-fg: #0a0913;
+    --color-danger: #ff6b6b;
+    --color-danger-fg: #180708;
+    --color-warning: #f6c453;
+    --color-warning-fg: #1a1405;
+    --color-success: #4ade80;
+    --color-success-fg: #04140a;
+    --color-info: #5bc8ff;
+    --color-info-fg: #04121a;
+
+    /*
+     * Object-label colours. Values live here as tokens; the label -> token mapping
+     * lives only in resources/js/lib/labels.ts. Components must go through that
+     * module (labelStyle/labelColor) instead of hard-coding a label colour.
+     */
+    --color-label-person: #7dd3fc;
+    --color-label-car: #4ade80;
+    --color-label-truck: #facc15;
+    --color-label-motorcycle: #fb923c;
+    --color-label-bicycle: #c084fc;
+    --color-label-bus: #f472b6;
+    --color-label-dog: #f87171;
+    --color-label-cat: #fda4af;
+    --color-label-bird: #22d3ee;
+    --color-label-horse: #a3e635;
+    --color-label-package: #94a3b8;
+    --color-label-face: #e879f9;
+    --color-label-license_plate: #cbd5e1;
+    --color-label-other: #9ca3af;
+
+    /* Spacing — Tailwind's 0.25rem base plus two named layout steps. */
+    --spacing: 0.25rem;
+    --spacing-gutter: 1.5rem;
+    --spacing-gutter-sm: 1rem;
+
+    /* Radius */
+    --radius-control: 0.375rem;
+    --radius-panel: 0.75rem;
+    --radius-pill: 999px;
+
+    /* Elevation */
+    --shadow-panel:
+        inset 0 1px 0 0 rgb(255 255 255 / 0.03), 0 10px 28px -18px rgb(0 0 0 / 0.9);
+    --shadow-popover: 0 28px 72px -18px rgb(0 0 0 / 0.85), 0 0 0 1px rgb(255 255 255 / 0.06);
+
+    /* Typography */
+    --text-2xs: 0.6875rem;
+    --text-2xs--line-height: 1rem;
+    --text-2xs--letter-spacing: 0.04em;
+}
+
+@layer base {
+    :root {
+        color-scheme: dark;
+    }
+
+    html,
+    body {
+        min-height: 100%;
+    }
+
+    body {
+        background-color: var(--color-canvas);
+        color: var(--color-fg);
+        font-family: var(--font-sans);
+    }
+
+    ::selection {
+        background-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+        color: var(--color-fg);
+    }
+
+    /* Baseline focus ring: every interactive element gets one, even without classes. */
+    :focus-visible {
+        outline: 2px solid var(--color-accent);
+        outline-offset: 2px;
+    }
+
+    @supports (scrollbar-width: thin) {
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: var(--color-line-strong) transparent;
+        }
+    }
+}
+
+/*
+ * One global reduced-motion rule: transitions and animations are neutralised for
+ * everyone who asks for it, including utilities added inside components.
+ */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

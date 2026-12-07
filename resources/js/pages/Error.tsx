@@ -7,9 +7,9 @@ interface Props {
 
 export default function Error(props: Props) {
     return (
-        <div class="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-slate-100">
-            <main class="flex items-center gap-4 text-slate-400">
-                <span class="border-r border-white/15 pr-4 text-lg font-medium text-white">
+        <div class="flex min-h-screen items-center justify-center bg-canvas px-6 text-fg">
+            <main class="flex items-center gap-4 text-fg-muted">
+                <span class="border-r border-line-strong pr-4 text-lg font-medium text-fg">
                     {props.error.status}
                 </span>
                 <p class="text-sm">{props.error.message}</p>

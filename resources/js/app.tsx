@@ -3,7 +3,7 @@ import { createInertiaApp, router } from 'inertia-adapter-solid';
 
 void createInertiaApp({
     progress: {
-        color: '#0ea5e9',
+        color: '#8b7cff',
     },
 });
 

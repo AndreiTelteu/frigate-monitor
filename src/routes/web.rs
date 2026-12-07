@@ -1,4 +1,5 @@
 use laravel::http::middleware::PreventRequestForgery;
+use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
 use crate::http::handlers::events;
@@ -8,7 +9,24 @@ pub fn routes(route: &mut Router) {
     route.get("/events", events::index);
     route.inertia("/about", "About");
 
+    // Placeholders so the primary navigation never 404s; each page ships with its own PBI.
+    route.inertia("/timeline", "Timeline/Index");
+    route.inertia("/live", "Live/Index");
+    route.inertia("/settings", "Settings/Index");
+
+    route.get("/_design", design_reference);
+
     route
         .fallback(async || laravel::abort(404))
         .without_middleware::<PreventRequestForgery>();
+}
+
+/// Dev-only primitive gallery. The check runs on the server for every request, so a
+/// production deployment (`APP_ENV=production`) answers 404 instead of shipping the page.
+async fn design_reference() -> laravel::Result<Page> {
+    if laravel::config().app.env.is_production() {
+        return Err(laravel::abort(404));
+    }
+
+    Ok(inertia::render("Design/Index", ()))
 }

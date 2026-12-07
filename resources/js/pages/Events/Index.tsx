@@ -1,6 +1,9 @@
 import { For, Show } from 'solid-js';
 
 import SpikeHlsPlayer from '../../components/SpikeHlsPlayer';
+import Badge from '../../components/ui/Badge';
+import EmptyState from '../../components/ui/EmptyState';
+import ErrorState from '../../components/ui/ErrorState';
 import AppLayout from '../../layouts/AppLayout';
 
 type FrigateEvent = {
@@ -38,12 +41,10 @@ export default function Index(props: Props) {
         <AppLayout>
             <section class="space-y-6">
                 <div class="flex flex-wrap items-center gap-3">
-                    <span class="rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs font-semibold tracking-wide text-amber-200 uppercase">
-                        SPIKE — temporary
-                    </span>
-                    <p class="text-sm text-slate-400">
-                        Direct <code class="text-slate-300">reqwest</code> call to{' '}
-                        <code class="text-slate-300">/api/events?limit={props.eventLimit}</code>. Replaced by
+                    <Badge tone="warning">SPIKE — temporary</Badge>
+                    <p class="text-sm text-fg-muted">
+                        Direct <code class="text-fg">reqwest</code> call to{' '}
+                        <code class="text-fg">/api/events?limit={props.eventLimit}</code>. Replaced by
                         PBI 005/011/015.
                     </p>
                 </div>
@@ -51,38 +52,39 @@ export default function Index(props: Props) {
                 <Show
                     when={!props.error}
                     fallback={
-                        <div class="rounded-xl border border-red-400/40 bg-red-500/10 p-5">
-                            <h2 class="text-base font-semibold text-red-200">Frigate unreachable</h2>
-                            <p class="mt-1 text-sm text-red-100/80">{props.error}</p>
-                            <p class="mt-3 text-xs text-red-100/60">
-                                The page degrades to zero events. Set <code>FRIGATE_URL</code> in{' '}
-                                <code>.env</code> and reload.
+                        <ErrorState
+                            title="Frigate unreachable"
+                            message={props.error ?? undefined}
+                            details={`GET ${props.frigateBaseUrl}/api/events?limit=${props.eventLimit}`}
+                        >
+                            <p class="mt-2 text-xs text-fg-subtle">
+                                The page degrades to zero events. Set <code class="text-fg-muted">FRIGATE_URL</code>{' '}
+                                in <code class="text-fg-muted">.env</code> and reload.
                             </p>
-                        </div>
+                        </ErrorState>
                     }
                 >
                     <div class="flex flex-wrap items-baseline gap-3">
-                        <h1 class="text-2xl font-semibold text-white">
+                        <h1 class="text-2xl font-semibold tracking-tight text-fg">
                             {props.events.length} real event{props.events.length === 1 ? '' : 's'}
                         </h1>
-                        <p class="text-sm text-slate-400">
-                            from <code class="text-slate-300">{props.frigateBaseUrl}</code>
+                        <p class="text-sm text-fg-muted">
+                            from <code class="text-fg">{props.frigateBaseUrl}</code>
                         </p>
                     </div>
 
                     <Show
                         when={props.videoSrc}
                         fallback={
-                            <p class="rounded-xl border border-white/10 bg-white/5 p-5 text-sm text-slate-300">
-                                No event with a clip is available, so the spike player has no manifest to load.
-                            </p>
+                            <EmptyState
+                                title="No clip to play"
+                                description="No event with a clip is available, so the spike player has no manifest to load."
+                            />
                         }
                     >
                         {(src) => (
-                            <section class="rounded-xl border border-white/10 bg-slate-900/60 p-4">
-                                <h2 class="mb-3 text-sm font-semibold text-slate-200">
-                                    HLS player — first event
-                                </h2>
+                            <section class="rounded-panel border border-line bg-surface/60 p-4">
+                                <h2 class="mb-3 text-sm font-semibold text-fg">HLS player — first event</h2>
                                 {/* SPIKE: direct Frigate URL for the no-nginx run; production uses the same
                                     path through nginx: /frigate/vod/event/{id}/master.m3u8. */}
                                 <SpikeHlsPlayer
@@ -93,9 +95,9 @@ export default function Index(props: Props) {
                                             : undefined
                                     }
                                 />
-                                <p class="mt-3 text-xs text-slate-400">
+                                <p class="mt-3 text-xs text-fg-subtle">
                                     Canonical proxied path:{' '}
-                                    <code class="text-slate-300">
+                                    <code class="text-fg-muted">
                                         /frigate/vod/event/{props.events[0]?.id}/master.m3u8
                                     </code>
                                 </p>
@@ -106,9 +108,9 @@ export default function Index(props: Props) {
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         <For each={props.events}>
                             {(event) => (
-                                <article class="overflow-hidden rounded-xl border border-white/10 bg-slate-900/60">
+                                <article class="overflow-hidden rounded-panel border border-line bg-surface">
                                     <img
-                                        class="aspect-video w-full bg-slate-800 object-cover"
+                                        class="aspect-video w-full bg-surface-raised object-cover"
                                         src={`${props.frigateBaseUrl}/api/events/${event.id}/thumbnail.webp`}
                                         alt={`${event.camera} ${event.label}`}
                                         loading="lazy"
@@ -119,29 +121,27 @@ export default function Index(props: Props) {
                                     />
                                     <div class="space-y-1 p-4">
                                         <div class="flex items-center justify-between gap-2">
-                                            <h3 class="font-medium text-white">
+                                            <h3 class="font-medium text-fg">
                                                 {event.label}
                                                 <Show when={event.sub_label}>
                                                     {(subLabel) => (
-                                                        <span class="text-slate-400"> / {subLabel()}</span>
+                                                        <span class="text-fg-muted"> / {subLabel()}</span>
                                                     )}
                                                 </Show>
                                             </h3>
-                                            <span class="rounded bg-white/10 px-2 py-0.5 text-xs text-slate-300">
-                                                {event.has_clip ? 'clip' : 'snapshot'}
-                                            </span>
+                                            <Badge>{event.has_clip ? 'clip' : 'snapshot'}</Badge>
                                         </div>
-                                        <p class="text-xs text-slate-400">
+                                        <p class="text-xs text-fg-muted">
                                             {event.camera} · {formatTime(event.start_time)}
                                         </p>
-                                        <p class="text-xs text-slate-500">
+                                        <p class="text-xs text-fg-subtle">
                                             {formatDuration(event.start_time, event.end_time)}
                                             <Show when={event.top_score !== null}>
                                                 {' '}
                                                 · score {event.top_score?.toFixed(2)}
                                             </Show>
                                         </p>
-                                        <p class="truncate text-[11px] text-slate-600">{event.id}</p>
+                                        <p class="truncate font-mono text-[11px] text-fg-subtle">{event.id}</p>
                                     </div>
                                 </article>
                             )}

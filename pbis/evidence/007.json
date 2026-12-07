@@ -1,0 +1,13 @@
+{
+  "id": "007",
+  "criteriaSatisfied": true,
+  "result": "Design tokens with semantic label colours and dark-by-default live in resources/css/app.css (the single Tailwind v4 entry), with a global prefers-reduced-motion block. AppLayout now has Events / Timeline / Live / Settings with responsive layout, aria-current and a skip link, plus placeholder pages so the nav never 404s. Nine primitives (Button, Input, Select, Dialog, Toast, Skeleton, Badge, EmptyState, ErrorState, and LabelBadge) use splitProps instead of destructuring, accept class and ARIA props, and show a focus-visible ring. Label colours are centralised in resources/js/lib/labels.ts with a neutral fallback. /_design renders every primitive and the server returns 404 for it when APP_ENV=production. Vitest runs with jsdom and the Solid transform, with real render tests for Button and EmptyState.",
+  "limitations": "No browser-based visual review: no screenshots and no real dialog interaction, because jsdom does not implement showModal. The Design page still ships as a lazy chunk even though the route 404s in production. jsdom is pinned to 29.x on purpose, since 30/31 require a newer Node than the package.json engines range. Timeline/Live/Settings are explicit placeholders replaced by PBIs 017, 020 and 025. Tokens live in resources/css/app.css rather than resources/js/styles/app.css as the PBI literally said, because a second @theme entry would split the Tailwind pipeline.",
+  "checks": [
+    ["npm", "ci", "--no-audit", "--no-fund"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"],
+    ["cargo", "test"]
+  ]
+}

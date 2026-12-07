@@ -59,11 +59,11 @@ export default function SpikeHlsPlayer(props: Props) {
                 preload="metadata"
                 poster={props.poster}
             />
-            <p class="text-xs text-slate-400">
-                HLS source: <code class="text-slate-300">{props.src}</code>
+            <p class="text-xs text-fg-muted">
+                HLS source: <code class="text-fg">{props.src}</code>
             </p>
             {error() && (
-                <p class="rounded border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+                <p class="rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
                     HLS playback error: {error()}
                 </p>
             )}
