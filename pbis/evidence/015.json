@@ -1,0 +1,12 @@
+{
+  "id": "015",
+  "criteriaSatisfied": true,
+  "result": "HlsPlayer is a reusable Solid VOD player with src/startAt/poster/onReady, splitProps instead of destructuring, and a new Hls instance per src or startAt change (startPosition is only read at construction, so seeking after MANIFEST_PARSED would flash the first frames). The previous instance is destroyed in onCleanup and playbackRate/muted are captured before destruction and reapplied after attachMedia, because a MediaSource load resets them. Config matches the plan exactly. Codec details are checked first because hls.js reports them as MEDIA_ERROR and they are never retried; MEDIA_ERROR gets one recoverMediaError; NETWORK_ERROR gets startLoad with 500ms then 1000ms backoff, at most twice; anything else surfaces a clear error. Native HLS is used only when Hls.isSupported() is false, never clip.mp4. Poster until the first frame, spinner, ErrorState with a retry that recreates the instance, playsinline, preload=metadata, custom accessible controls. Ten vitest tests with a mocked hls.js, plus a real headless Chromium playback through the nginx proxy: currentTime advanced to 1.22s at readyState 4 with no console errors.",
+  "limitations": "No Playwright spec was added to the repo: e2e/ would need a ~130MB browser for a single file in a repo without CI, so the equivalent check was run by the orchestrator with Playwright from a temp directory and is not reproducible via npm test. There is no automatic sub-stream fallback, because the client must not compose Frigate paths and the server does not expose a sub manifest yet; the codec error is surfaced clearly instead. Network-error recovery is covered by the mocked test and only the happy path was exercised in the real browser. Events/Index keeps the spike's direct Frigate URL until PBI 011 switches it to the playback endpoint. Native seek on iOS below 17.1 is imprecise, documented rather than hidden.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run", "resources/js/components/player"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"]
+  ]
+}

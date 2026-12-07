@@ -1,6 +1,6 @@
 import { For, Show } from 'solid-js';
 
-import SpikeHlsPlayer from '../../components/SpikeHlsPlayer';
+import HlsPlayer from '../../components/player/HlsPlayer';
 import Badge from '../../components/ui/Badge';
 import EmptyState from '../../components/ui/EmptyState';
 import ErrorState from '../../components/ui/ErrorState';
@@ -87,7 +87,7 @@ export default function Index(props: Props) {
                                 <h2 class="mb-3 text-sm font-semibold text-fg">HLS player — first event</h2>
                                 {/* SPIKE: direct Frigate URL for the no-nginx run; production uses the same
                                     path through nginx: /frigate/vod/event/{id}/master.m3u8. */}
-                                <SpikeHlsPlayer
+                                <HlsPlayer
                                     src={src()}
                                     poster={
                                         props.events[0]

@@ -1,5 +1,6 @@
-import { For, Show, createSignal, type JSX } from 'solid-js';
+import { For, Show, createResource, createSignal, type JSX } from 'solid-js';
 
+import HlsPlayer from '../../components/player/HlsPlayer';
 import Badge, { type BadgeTone } from '../../components/ui/Badge';
 import Button, { type ButtonVariant } from '../../components/ui/Button';
 import Dialog from '../../components/ui/Dialog';
@@ -12,6 +13,7 @@ import Skeleton from '../../components/ui/Skeleton';
 import Toast, { type ToastTone } from '../../components/ui/Toast';
 import AppLayout from '../../layouts/AppLayout';
 import { KNOWN_LABELS } from '../../lib/labels';
+import { manifestTime, type TimelineClip } from '../../lib/vod';
 
 const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger'];
 const BADGE_TONES: BadgeTone[] = ['neutral', 'accent', 'success', 'warning', 'danger', 'info'];
@@ -49,6 +51,80 @@ function Section(props: { title: string; hint?: string; children: JSX.Element })
 }
 
 type ToastItem = { id: number; tone: ToastTone };
+
+type Playback = {
+    hlsUrl: string;
+    posterUrl: string;
+    range: { start: number; end: number };
+    timelines: Record<string, TimelineClip[]>;
+    stream: string;
+    source: string;
+};
+
+/** A real event on the dev NVR; the gallery needs one known id to ask the server about. */
+const SAMPLE_EVENT_ID = '1796379544.703305-lsyqwz';
+
+/**
+ * The player is only verifiable against a real manifest. The URL comes from the app's own
+ * `/api/events/:id/playback`, so this page exercises the server-built `/frigate/vod/...` path and
+ * the nginx proxy exactly like the review pages will.
+ */
+function PlayerPreview() {
+    const [playback] = createResource(async () => {
+        const response = await fetch(`/api/events/${SAMPLE_EVENT_ID}/playback`, {
+            headers: { accept: 'application/json' },
+        });
+
+        if (!response.ok) {
+            throw new Error(`answered ${response.status}`);
+        }
+
+        return (await response.json()) as Playback;
+    });
+
+    return (
+        <div class="space-y-3">
+            <Show when={playback.error}>
+                {(error) => (
+                    <ErrorState
+                        title="Sample playback unavailable"
+                        message={error().message}
+                        details={`GET /api/events/${SAMPLE_EVENT_ID}/playback`}
+                    />
+                )}
+            </Show>
+            <Show when={playback.loading}>
+                <Skeleton class="aspect-video" />
+            </Show>
+            <Show when={playback()}>
+                {(data) => {
+                    // `hlsUrl` points at the stream the server picked, so its clip list is the one
+                    // that describes the manifest (`auto` is the derived 0.18.4 timeline).
+                    const clips = data().timelines[data().stream] ?? data().timelines.auto ?? [];
+
+                    return (
+                        <>
+                            <HlsPlayer
+                                src={data().hlsUrl}
+                                startAt={manifestTime(data().range.start, clips) / 1000}
+                                poster={data().posterUrl}
+                            />
+                            <p class="text-xs leading-5 text-fg-subtle">
+                                Manifest from{' '}
+                                <code class="text-fg-muted">/api/events/.../playback</code>:{' '}
+                                <code class="text-fg-muted">{data().hlsUrl}</code> — stream{' '}
+                                <code class="text-fg-muted">{data().stream}</code>, source{' '}
+                                <code class="text-fg-muted">{data().source}</code>. The server builds
+                                the URL; the player never composes a Frigate path. Press play to
+                                stream the recording through <code class="text-fg-muted">/frigate/</code>.
+                            </p>
+                        </>
+                    );
+                }}
+            </Show>
+        </div>
+    );
+}
 
 // Dev-only primitive gallery. The server-side gate in src/routes/web.rs answers 404
 // when APP_ENV is production, so this page is never rendered in a production build.
@@ -204,6 +280,13 @@ export default function Index() {
                             </div>
                         </div>
                     </div>
+                </Section>
+
+                <Section
+                    title="Player"
+                    hint="real manifest from /api/events/:id/playback, played through /frigate/"
+                >
+                    <PlayerPreview />
                 </Section>
 
                 <Section title="Empty and error states">
