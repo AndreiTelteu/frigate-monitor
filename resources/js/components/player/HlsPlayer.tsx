@@ -408,7 +408,8 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                     class="aspect-video w-full bg-black"
                     playsinline
                     muted
-                    preload="metadata"
+                    autoplay
+                    preload="auto"
                     poster={local.poster}
                     onLoadedData={() => {
                         if (!error()) {

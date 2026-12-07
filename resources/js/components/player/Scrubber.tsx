@@ -39,8 +39,8 @@ const MAX_WAIT_MS = 450;
 /** Frames in the coarse strip that makes the preview box non-empty from the first touch. */
 const COARSE_FRAMES = 24;
 
-/** The preview box is a fixed 128×64 from the first paint, so a slow frame never shifts the page. */
-const PREVIEW_WIDTH = 128;
+/** The preview box is a fixed 160×90 from the first paint, so a slow frame never shifts the page. */
+const PREVIEW_WIDTH = 160;
 
 const RAIL = 'pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full';
 
@@ -288,13 +288,13 @@ export default function Scrubber(props: ScrubberProps) {
                     };
 
                     return (
-                        <div class="pointer-events-none absolute inset-x-0 bottom-full mb-2 z-30">
+                        <div class="pointer-events-none absolute inset-x-0 bottom-full mb-10 z-30">
                             <div
                                 class="absolute -translate-x-1/2"
                                 style={{ left: `${left()}px`, width: `${PREVIEW_WIDTH}px` }}
                                 data-scrubber-preview="true"
                             >
-                                <div class="h-16 w-32 overflow-hidden rounded-control border border-line bg-black">
+                                <div class="h-[90px] w-40 overflow-hidden rounded-control border border-line bg-black">
                                     <Show
                                         when={preview()}
                                         fallback={
@@ -308,7 +308,7 @@ export default function Scrubber(props: ScrubberProps) {
                                                 src={snapshot().url}
                                                 alt=""
                                                 width={PREVIEW_WIDTH}
-                                                height={64}
+                                                height={90}
                                                 draggable={false}
                                                 class="size-full object-cover"
                                                 data-thumbnail-fallback={

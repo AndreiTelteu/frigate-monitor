@@ -336,7 +336,12 @@ export default function EventGrid(props: EventGridProps) {
                                         transform: `translateY(${row.start - margin()}px)`,
                                     }}
                                 >
-                                    <DayHeading epoch={headerEpoch()} />
+                                    {/* Once this heading is the pinned one, the pinned copy shows it: the
+                                        real row keeps scrolling up, and two copies would be seen sliding
+                                        away toward the app header. */}
+                                    <div classList={{ invisible: pinned()?.top === offsets()[row.index] }}>
+                                        <DayHeading epoch={headerEpoch()} />
+                                    </div>
                                 </div>
                             }
                         >

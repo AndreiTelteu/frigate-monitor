@@ -1172,12 +1172,12 @@ export default function Show(props: ShowProps) {
                                                         onReady={(element) => {
                                                             setVideo(element);
 
-                                                            if (autoplay) {
-                                                                autoplay = false;
-                                                                void Promise.resolve(element.play()).catch(
-                                                                    () => undefined,
-                                                                );
-                                                            }
+                                                            // Opening an event starts it, muted: the browser allows that
+                                                            // without a tap, and the sound is one button away.
+                                                            autoplay = false;
+                                                            void Promise.resolve(element.play()).catch(
+                                                                () => undefined,
+                                                            );
                                                         }}
                                                     >
                                                         <Scrubber

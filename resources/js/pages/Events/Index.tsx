@@ -783,7 +783,7 @@ function dayBounds(back: number): { after: string; before: string } {
 
 /** `YYYY-MM-DD` from a native date input, as a local midnight. */
 function parseDateInput(value: string): Date | null {
-    const match = /^(d{4})-(d{2})-(d{2})$/.exec(value);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
 
     if (!match) {
         return null;
@@ -842,9 +842,8 @@ function QuickFilters(props: { draft: FilterDraft; onChange: (next: FilterDraft)
         try {
             picker.showPicker();
         } catch {
-            // No `showPicker` (older iOS) or not allowed here: the transparent input over the chip
-            // is what the finger actually hits, and the platform opens its own picker for it.
-            picker.focus();
+            // No `showPicker` (older iOS), or the picker is already open from the tap itself: the
+            // transparent input over the chip is what the finger hits, so there is nothing to do.
         }
     };
 
