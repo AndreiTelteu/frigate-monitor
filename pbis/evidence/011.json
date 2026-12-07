@@ -1,0 +1,12 @@
+{
+  "id": "011",
+  "criteriaSatisfied": true,
+  "result": "GET /events renders Events/Index from the local read model with filters, cameras, labels, firstPage, counts and serverStatus. The query-string parser was moved out of the JSON handler into a shared module, so the page and /api/events cannot disagree: firstPage comes from feed_state + feed with the same Filters type. The URL is the source of truth (debounced 250ms, Inertia visit with only the three props, preserveState, replace), invalid filters fall back to defaults with a named banner while the JSON API keeps returning 422. The grid is virtualized with fixed 16:9 cells, infinite scroll fires at 400px with an AbortController on filter change, pages are held in a 20-entry LRU so a back navigation restores an exact scroll position, and keyboard navigation uses a roving tabindex. Verified in real headless Chromium: 12 virtualized cards and 12 proxied thumbnails, an offset=50 request on scroll, click to detail, back restoring scroll 2000 to 2000 with 21 cards, arrow-key focus move, Enter navigation, no console errors.",
+  "limitations": "No Playwright spec is committed (no CI, ~130MB browser for one file), so the browser check was run by the orchestrator from a temp directory and is not reproducible via npm test. 60fps scrolling over 10k events was not measured; only functional virtualization on 224 real events. Label counts are server-wide rather than narrowed by the selected camera, deliberately so choosing a label does not empty the dropdown. Offset paging with a per-filter LRU means a sync inserting events between requests can shift a cached continuation, though ids are deduped. Skeletons only appear when firstPage is absent, because a cold load is server-rendered. tests/ was outside the scope, so the page handler is covered by the live check rather than a feature test.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"],
+    ["cargo", "test"]
+  ]
+}

@@ -7,6 +7,8 @@ use crate::http::handlers::events;
 pub fn routes(route: &mut Router) {
     route.get("/", events::index);
     route.get("/events", events::index);
+    // Minimal destination for the grid cards; replaced by the detail page in PBI 016/019.
+    route.inertia("/events/{event}", "Events/Show");
     route.inertia("/about", "About");
 
     // Placeholders so the primary navigation never 404s; each page ships with its own PBI.
