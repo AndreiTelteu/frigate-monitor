@@ -1,0 +1,23 @@
+# deploy/docker-compose.vpn.yml — pentru un host accesibil doar prin VPN.
+#
+# Suprapune peste compose-ul de dezvoltare și peste cel de producție:
+#
+#   docker compose -f docker-compose.yml \
+#                  -f deploy/docker-compose.prod.yml \
+#                  -f deploy/docker-compose.vpn.yml up -d --build
+#
+# Diferența față de producția cu TLS: nginx NU termină TLS aici. Cine expune aplicația
+# (Pangolin, un reverse proxy de pe router, un tunel WireGuard) are deja un certificat
+# valid, iar un al doilea strat self-signed ar produce doar avertisamente în browser.
+# Portul public e HTTP simplu, legat implicit pe toate interfețele — firewall-ul hostului
+# și VPN-ul rămân singura poartă, exact ca la Frigate pe 5000.
+
+services:
+  nginx:
+    # `!override` înlocuiește lista de porturi moștenită (8443/8088) în loc să o adauge.
+    ports: !override
+      - "${BIND_ADDR:-0.0.0.0}:${HTTP_PORT:-8088}:80"
+    volumes:
+      # Configul fără TLS, cel folosit și în dezvoltare: același prefix path-preserving
+      # /frigate/ către frigate:5000, fără certificate de montat.
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
