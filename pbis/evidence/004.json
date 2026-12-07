@@ -1,0 +1,13 @@
+{
+  "id": "004",
+  "criteriaSatisfied": true,
+  "result": "Nine new migrations create frigate_servers, cameras, events, event_notes, tags, event_tags, saved_views, sync_cursors and settings, and add role to the existing users table (no duplicate users table). events has the exact requested types: double precision epoch times, jsonb zones/box/data, a generated started_at timestamptz from to_timestamp(start_time), and a generated search tsvector over label, sub_label, description and plate using the immutable two-argument to_tsvector. All eight requested indexes exist, including the partial ones and the jsonb_path_ops GIN indexes, and note/tag rows cascade with the event. Upsert is a single INSERT ... ON CONFLICT (id) DO UPDATE that preserves created_at and bumps updated_at without ever naming a generated column. Five database tests assert the behaviour on a real database.",
+  "limitations": "Rollback is impossible: laravel-rust 0.1.6 is forward-only (no down function, migrate:rollback is an unknown command), so the original 'up then down' criterion was recorded as a deviation and reworded. The 0.1.6 schema builder lacks timestamptz, tsvector, GIN opclasses, DESC, expressions and partial indexes, so those live as raw SQL inside the transactional migration. email stays varchar rather than citext. data jsonb is built from the typed EventData, so unknown keys survive but known-and-absent keys become explicit nulls. cargo test leaves frigate_monitor_N databases behind; they were cleaned up manually.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "database"],
+    ["cargo", "test"],
+    ["cargo", "build", "--release"]
+  ]
+}
