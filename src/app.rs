@@ -23,6 +23,10 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            // nginx forwards the JWT byte for byte to Frigate, so this one cookie stays plaintext;
+            // every other cookie remains encrypted.
+            middleware.replace(laravel::cookie::EncryptCookies::except(["frigate_token"]));
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

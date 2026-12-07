@@ -1,0 +1,13 @@
+{
+  "id": "006",
+  "criteriaSatisfied": true,
+  "result": "There is one login for the whole app: a local bcrypt-backed session (laravel-rust 0.1.6 offers no Argon2id) established first, then an optional Frigate login whose JWT is stored only in an HttpOnly frigate_token cookie with Path=/frigate, SameSite=Lax and Secure configurable via FRIGATE_COOKIE_SECURE or derived from APP_URL. Frigate credentials are encrypted with AES-256-GCM under APP_KEY into frigate_servers.password_enc, which is serde-skipped and has no Debug or Serialize. Whether Frigate needs auth is detected from GET /api/config auth.enabled plus the /api/login responses, so a LAN Frigate without auth is skipped instead of breaking login. Login is rate limited to 5/min/IP with Redis primary and an in-process fallback, never fail-open. Application routes live in an Authenticate group, logout clears the session and the cookie with the same path, and /auth/refresh re-logs in to Frigate. Verified live: guest redirect to /login, correct login reaching /events with 9 cards, wrong password error, 429 after repeated failures, 419 for a logout without CSRF, and the same behaviour with Redis unreachable.",
+  "limitations": "A successful POST /api/login against the real NVR could not be verified because no valid viewer credentials exist; the live probe returns 401 and /api/config confirms auth.enabled true, so that path is covered by wiremock. Nothing writes Frigate credentials yet: save_credentials() exists but no UI or command calls it, so login currently skips the Frigate step and no frigate_token cookie is issued. The Secure attribute is not exercised live because dev runs over HTTP. laravel db:seed created a test@example.com/password user in the dev database; that is local state, but a real deployment must not run the default seeder. The auth.enabled probe runs on every login without caching.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npm", "run", "build"]
+  ]
+}
