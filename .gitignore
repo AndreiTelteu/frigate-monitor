@@ -21,3 +21,6 @@
 
 # Git worktrees used by the orchestration workflow
 /.worktrees/*
+
+# Auto-update log
+/deploy/updates.log
