@@ -9,11 +9,13 @@
 //! shape and the seek math do not change.
 
 pub mod playlist;
+pub mod ranges;
 pub mod seek;
 pub mod source;
 pub mod timeline;
 
 pub use playlist::Stream;
+pub use ranges::{locate as locate_range, merge as merge_ranges};
 pub use seek::{manifest_time, wall_time};
-pub use source::{EventRef, Playback, cache_key, playback, timeline as fetch_timeline};
+pub use source::{EventRef, Playback, cache_key, playback, playback_range, timeline as fetch_timeline};
 pub use timeline::{Gap, Range, Source, Span, Timeline, Window};

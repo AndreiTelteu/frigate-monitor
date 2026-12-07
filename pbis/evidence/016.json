@@ -1,0 +1,13 @@
+{
+  "id": "016",
+  "criteriaSatisfied": true,
+  "result": "src/player/ranges.rs merges events into the fewest possible HLS ranges: each event is intersected with each recorded span and padded inside that span, so pad never leaks into a recording hole and an event wholly inside a hole produces nothing; open events end at now and are then clamped to the recorded part. Pieces merge when the remaining gap is at most 20s and the union stays under the 2h manifest limit, so a long cluster becomes two or three manifests instead of one that asks for a missing segment. The TypeScript mirror is proven equal by a shared fixture file read by both suites. Navigation plans in-range seeks as currentTime = manifestTime + 0.35 without touching src or startAt, and cross-range moves swap to the idle-prefetched manifest while preserving playbackRate and muted, updating the URL with replaceState rather than an Inertia visit. Verified in a real browser: prev stayed on the same manifest (switch counter 1), then crossed to another range (counter 2), then another (3), with rate 2 and unmuted preserved throughout and no console errors.",
+  "limitations": "No Playwright spec is committed, so the browser check was run by the orchestrator from a temp directory. The 150ms per-move criterion is asserted deterministically (all 20 moves stay in-range and therefore cannot recreate the Hls instance) instead of as a timing assertion, which would flake. HlsPlayer preservation is verified by inspection and now by the real browser, but has no dedicated component test in this change. The detail endpoint makes an extra recordings call for a 3h window to clamp ranges, costing roughly 0.5-1s cold. Playback.range on the detail endpoint now means the merged manifest range, while the event-only playback contract is unchanged. On the newest event both buttons are correctly disabled because its neighbour is 23h away, outside the review window.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"]
+  ]
+}

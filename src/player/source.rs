@@ -67,6 +67,20 @@ pub async fn timeline(client: &FrigateClient, camera: &str, from: f64, to: f64) 
 /// This build answers 404 for the pinned route, so the derivation falls back to the unpinned range
 /// and, when no recordings overlap the event at all, to the event's own playlist.
 pub async fn playback(client: &FrigateClient, event: EventRef<'_>) -> Result<Playback, Error> {
+    playback_range(client, event, event.start, event.end).await
+}
+
+/// The same contract for an arbitrary manifest range that contains the event.
+///
+/// The review page asks for the merged range around an event, which is normally wider than the
+/// event itself; `range` in the body is the manifest's range, not the event's. The event-specific
+/// URLs (clip, poster, snapshot) and the playlist fallback stay anchored at the event.
+pub async fn playback_range(
+    client: &FrigateClient,
+    event: EventRef<'_>,
+    from: f64,
+    to: f64,
+) -> Result<Playback, Error> {
     let (camera, start, end) = (event.camera, event.start, event.end);
 
     if !(start.is_finite() && end.is_finite()) || start >= end {
@@ -75,7 +89,13 @@ pub async fn playback(client: &FrigateClient, event: EventRef<'_>) -> Result<Pla
         )));
     }
 
-    let derived = match derive_windows(client, camera, start, end).await {
+    if !(from.is_finite() && to.is_finite()) || from >= to {
+        return Err(Error::Invalid(format!(
+            "the manifest range must be finite with start < end, got {from}..{to}"
+        )));
+    }
+
+    let derived = match derive_windows(client, camera, from, to).await {
         Ok(windows) => windows,
         Err(Error::NotFound) => Vec::new(),
         Err(error) => return Err(error),
@@ -112,7 +132,7 @@ pub async fn playback(client: &FrigateClient, event: EventRef<'_>) -> Result<Pla
         clip_url: playlist::event_clip_url(event.id)?,
         poster_url: playlist::event_poster_url(event.id)?,
         snapshot_url: playlist::event_snapshot_url(event.id)?,
-        range: Range { start, end },
+        range: Range { start: from, end: to },
         timelines,
         codecs_compatible: true,
         stream,

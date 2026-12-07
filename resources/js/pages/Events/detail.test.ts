@@ -1,0 +1,251 @@
+/**
+ * The review page's decisions, without a browser: which event is next, whether it needs a new
+ * manifest, and where inside the current manifest it starts.
+ *
+ * The "twenty consecutive Next" acceptance criterion is asserted here as a deterministic property
+ * of `planNavigation`: every move reports `in-range`, which is the only path that writes
+ * `video.currentTime` and touches neither `src` nor `startAt` — so no new Hls instance can be
+ * created. A timing assertion would measure the machine, not the product.
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+
+import { mergeRanges, type MergedRange } from '../../lib/ranges';
+import type { TimelineClip } from '../../lib/vod';
+
+import {
+    eventIdFromUrl,
+    eventUrl,
+    markerById,
+    planNavigation,
+    replaceEventUrl,
+    seekOffset,
+    SEEK_CUSHION_SECONDS,
+    type ReviewMarker,
+} from './detail';
+
+const SPAN = [{ start_time: 0, end_time: 100_000 }];
+const OPTIONS = { pad: 4, maxGap: 20, maxLength: 7_200, now: 0 };
+
+/** Events 10 s long, 30 s apart: 20 s of air between them, inside the merge limit. */
+function cluster(count: number, firstStart = 1_000, prefix = 'e'): ReviewMarker[] {
+    return Array.from({ length: count }, (_, index) => {
+        const start = firstStart + index * 30;
+
+        return {
+            id: `${prefix}${index}`,
+            start_time: start,
+            end_time: start + 10,
+            label: 'person',
+        };
+    });
+}
+
+function rangesFor(markers: ReviewMarker[]): MergedRange[] {
+    return mergeRanges(
+        markers.map((marker) => ({ start_time: marker.start_time, end_time: marker.end_time })),
+        SPAN,
+        OPTIONS,
+    );
+}
+
+function clip(start: number, duration: number): TimelineClip {
+    return { start_time: start, end_time: start + duration / 1000, duration };
+}
+
+describe('eventIdFromUrl', () => {
+    it('reads the last path segment', () => {
+        expect(eventIdFromUrl('/events/1796379544.703305-lsyqwz')).toBe('1796379544.703305-lsyqwz');
+        expect(eventIdFromUrl('/events/abc/?x=1')).toBe('abc');
+        expect(eventIdFromUrl('/events/abc#player')).toBe('abc');
+    });
+
+    it('decodes the segment and survives a malformed escape', () => {
+        expect(eventIdFromUrl('/events/a%2Fb')).toBe('a/b');
+        expect(eventIdFromUrl('/events/100%')).toBe('100%');
+        expect(eventIdFromUrl('/events')).toBe('events');
+    });
+});
+
+describe('eventUrl', () => {
+    it('encodes the identifier so the route matches on reload', () => {
+        expect(eventUrl('a/b')).toBe('/events/a%2Fb');
+        expect(eventUrl('1796379544.703305-lsyqwz')).toBe('/events/1796379544.703305-lsyqwz');
+    });
+});
+
+describe('seekOffset', () => {
+    it('is the manifest offset of the event start plus the cushion', () => {
+        const clips = [clip(100, 10_000), clip(110, 10_000)];
+
+        expect(seekOffset(105, clips)).toBeCloseTo(5 + SEEK_CUSHION_SECONDS, 6);
+        expect(seekOffset(100, clips)).toBeCloseTo(SEEK_CUSHION_SECONDS, 6);
+    });
+
+    it('adds the keyframe lead-in of the first clip', () => {
+        // The clip is 1 s of media longer than its wall window: the lead-in precedes start_time.
+        const clips: TimelineClip[] = [{ start_time: 100, end_time: 110, duration: 11_000 }];
+
+        expect(seekOffset(105, clips)).toBeCloseTo(6 + SEEK_CUSHION_SECONDS, 6);
+    });
+
+    it('never returns a negative offset', () => {
+        const clips = [clip(100, 10_000)];
+
+        expect(seekOffset(90, clips)).toBe(SEEK_CUSHION_SECONDS);
+    });
+});
+
+describe('planNavigation', () => {
+    it('keeps an event inside the loaded range as an in-range seek', () => {
+        const markers = cluster(3);
+        const ranges = rangesFor(markers);
+
+        expect(ranges).toHaveLength(1);
+        expect(planNavigation(markers, ranges, 0, 'e0', 1)).toEqual({
+            kind: 'in-range',
+            event: markers[1],
+            rangeIndex: 0,
+        });
+        expect(planNavigation(markers, ranges, 0, 'e1', -1)).toEqual({
+            kind: 'in-range',
+            event: markers[0],
+            rangeIndex: 0,
+        });
+    });
+
+    it('loads the next manifest when the target belongs to another range', () => {
+        const markers = [...cluster(2, 1_000), ...cluster(2, 5_000)];
+        const ranges = rangesFor(markers);
+
+        expect(ranges).toHaveLength(2);
+
+        const plan = planNavigation(markers, ranges, 0, 'e1', 1);
+
+        expect(plan).toEqual({ kind: 'cross-range', event: markers[2], rangeIndex: 1 });
+    });
+
+    it('reports the ends of the list and an event without a recording', () => {
+        const markers: ReviewMarker[] = [
+            // Before the recorded span, so the merge drops it.
+            { id: 'hole', start_time: -50, end_time: -45, label: 'person' },
+            ...cluster(2, 1_000),
+        ];
+        const ranges = rangesFor(markers);
+
+        expect(planNavigation(markers, ranges, null, 'e0', -1)).toEqual({
+            kind: 'unrecorded',
+            event: markers[0],
+        });
+        expect(planNavigation(markers, ranges, 0, 'hole', -1)).toEqual({ kind: 'none' });
+        expect(planNavigation(markers, ranges, 0, 'e1', 1)).toEqual({ kind: 'none' });
+        expect(planNavigation(markers, ranges, 0, 'missing', 1)).toEqual({ kind: 'none' });
+        expect(planNavigation([], [], null, 'e0', 1)).toEqual({ kind: 'none' });
+    });
+
+    it('merges once the padding closes the gap', () => {
+        const markers: ReviewMarker[] = [
+            { id: 'first', start_time: 1_000, end_time: 1_010, label: 'person' },
+            { id: 'second', start_time: 1_038, end_time: 1_048, label: 'person' },
+        ];
+        const ranges = rangesFor(markers);
+        const plan = planNavigation(markers, ranges, 0, 'first', 1);
+
+        // 28 s of air between the events, 20 s between their padded pieces.
+        expect(ranges).toHaveLength(1);
+        expect(ranges[0].start).toBe(996);
+        expect(ranges[0].end).toBe(1_052);
+        expect(plan.kind).toBe('in-range');
+    });
+
+    it('keeps twenty consecutive Next moves on one manifest', () => {
+        const markers = cluster(20);
+        const ranges = rangesFor(markers);
+
+        // All twenty events merge: 20 s gaps, 20 s limit, 4 s of padding on each side.
+        expect(ranges).toHaveLength(1);
+
+        let current = 'e0';
+
+        for (let step = 1; step < 20; step += 1) {
+            const plan = planNavigation(markers, ranges, 0, current, 1);
+
+            expect(plan.kind).toBe('in-range');
+
+            if (plan.kind !== 'in-range') {
+                throw new Error('unreachable');
+            }
+
+            expect(plan.event.id).toBe(`e${step}`);
+            current = plan.event.id;
+        }
+
+        expect(planNavigation(markers, ranges, 0, current, 1)).toEqual({ kind: 'none' });
+    });
+
+    it('switches manifests once when a day splits into ranges', () => {
+        const markers = [...cluster(10, 1_000, 'a'), ...cluster(10, 9_000, 'b')];
+        const ranges = rangesFor(markers);
+
+        expect(ranges).toHaveLength(2);
+
+        let switches = 0;
+        let current = 'a0';
+        let currentRange = 0;
+
+        for (let step = 1; step < markers.length; step += 1) {
+            const plan = planNavigation(markers, ranges, currentRange, current, 1);
+
+            if (plan.kind === 'cross-range') {
+                switches += 1;
+            }
+
+            if (plan.kind === 'in-range' || plan.kind === 'cross-range') {
+                current = plan.event.id;
+                currentRange = plan.rangeIndex;
+            }
+        }
+
+        expect(switches).toBe(1);
+    });
+});
+
+describe('markerById', () => {
+    it('finds the current event and reports a missing one', () => {
+        const markers = cluster(2);
+
+        expect(markerById(markers, 'e1')?.start_time).toBe(1_030);
+        expect(markerById(markers, 'nope')).toBeNull();
+    });
+});
+
+describe('replaceEventUrl', () => {
+    it('replaces the history entry instead of pushing one', () => {
+        const replace = vi.spyOn(window.history, 'replaceState');
+
+        replaceEventUrl('abc/def');
+
+        expect(replace).toHaveBeenCalledTimes(1);
+        expect(replace.mock.calls[0][2]).toBe('/events/abc%2Fdef');
+        expect(window.location.pathname).toBe('/events/abc%2Fdef');
+
+        replace.mockRestore();
+    });
+
+    it('keeps the Inertia page in history.state pointing at the event that plays', () => {
+        const replace = vi.spyOn(window.history, 'replaceState');
+        const state = { page: { url: '/events/opened-first', component: 'Events/Show' } };
+
+        window.history.replaceState(state, '');
+        replaceEventUrl('opened-first-later');
+
+        const next = window.history.state as { page: { url: string; component: string } };
+
+        expect(next.page.url).toBe('/events/opened-first-later');
+        expect(next.page.component).toBe('Events/Show');
+        expect(window.location.pathname).toBe('/events/opened-first-later');
+
+        replace.mockRestore();
+        window.history.replaceState(null, '', '/');
+    });
+});

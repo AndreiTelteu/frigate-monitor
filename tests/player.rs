@@ -14,7 +14,7 @@ use app::player::timeline::{self, Source};
 use app::player::{self, EventRef};
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const RECORDINGS: &str = include_str!("fixtures/frigate/recordings-1796379480-1796379660.json");
@@ -427,6 +427,62 @@ async fn playback_uses_the_range_manifest_when_recordings_exist(_app: Applicatio
         playback.hls_url,
         "/frigate/vod/curte/start/1796379544.703305/end/1796379558.964237/master.m3u8"
     );
+    assert!(!playback.timelines["auto"].is_empty());
+}
+
+#[laravel::test]
+async fn playback_of_a_merged_range_uses_that_range_for_the_manifest(_app: Application) {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/curte/recordings"))
+        .respond_with(json_response(RECORDINGS))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/vod/curte/main/start/.+/master\.m3u8$"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+
+    // The derivation asks for the manifest of the clip boundaries it found inside the range, not
+    // for the raw numbers, so these mocks accept any range under this camera.
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/vod/curte/start/.+/master\.m3u8$"))
+        .respond_with(playlist_response(RANGE_MASTER))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/vod/curte/start/.+/index-v1\.m3u8$"))
+        .respond_with(playlist_response(RANGE_MEDIA))
+        .mount(&server)
+        .await;
+
+    let playback = player::playback_range(
+        &client(&server),
+        EventRef {
+            id: EVENT_ID,
+            camera: "curte",
+            start: 1_796_379_544.703305,
+            end: 1_796_379_558.964237,
+        },
+        1_796_379_400.0,
+        1_796_379_700.0,
+    )
+    .await
+    .unwrap();
+
+    // `range` is the merged range that was asked for, never the event; the URL stays on the proxy
+    // route and the derivation narrows it to the clips that exist inside the range.
+    assert_eq!(playback.range.start, 1_796_379_400.0);
+    assert_eq!(playback.range.end, 1_796_379_700.0);
+    assert!(playback.hls_url.starts_with("/frigate/vod/curte/start/"));
+    assert!(playback.hls_url.ends_with("/master.m3u8"));
+    assert!(!playback.hls_url.contains("/api/vod/"));
+    assert!(playback.clip_url.contains(EVENT_ID));
+    assert!(playback.poster_url.contains(EVENT_ID));
     assert!(!playback.timelines["auto"].is_empty());
 }
 
