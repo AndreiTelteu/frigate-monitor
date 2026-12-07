@@ -1,116 +1,116 @@
 # Frigate Monitor
 
-Interfață de revizuire pentru un NVR [Frigate](https://frigate.video), construită ca un tool zilnic: grid de evenimente, căutare locală, timeline pe zi, player HLS care sare dintr-un eveniment în altul fără reload și grilă live prin MSE.
+A review interface for a [Frigate](https://frigate.video) NVR, built as a daily-use tool: event grid, local search, per-day timeline, an HLS player that jumps from one event to the next without reloading, and a live grid over MSE.
 
-Nu este o copie a UI-ului Frigate. Frigate detectează și înregistrează; aplicația asta pune întrebarea „ce s-a întâmplat și vreau să văd exact acolo", cu cât mai puține click-uri.
+It is not a copy of the Frigate UI. Frigate detects and records; this app asks "what happened, and I want to see exactly that", in as few clicks as possible.
 
-![Grid de evenimente](docs/screenshots/events-desktop.png)
+![Event grid](docs/screenshots/events-desktop.png)
 
-> Toate capturile au zonele video și thumbnail-urile **intenționat estompate**: repo-ul e public, iar în spatele lor e curtea unei case reale.
+> All screenshots have the video areas and thumbnails **intentionally blurred**: the repo is public, and behind them is a real family's yard.
 
-## Ce face
+## What it does
 
-- **Grid de revizuire** cu filtre în URL — cameră, etichetă, zonă, interval, scor, clip, stare, căutare liberă. Un link partajat reproduce exact ce vedeai tu.
-- **Căutare locală** peste un read model PostgreSQL: `tsvector` pentru full-text și `pg_trgm` ca fallback pentru typo-uri, plus diacritice normalizate în DB.
-- **Timeline pe zi** cu ce a fost înregistrat, unde sunt găurile și unde cad evenimentele; zoom zi → oră.
-- **Player de revizuire** cu un singur manifest HLS per interval continuu. „Următorul eveniment" e o asignare de `currentTime`, nu o reîncărcare de player.
-- **Live** prin go2rtc MSE, lazy per tile, cu fallback pe snapshot când stream-ul nu pornește.
-- **Sync worker** care ține read model-ul la zi (backfill, incremental, reconciliere), cu leadership prin advisory lock și degradare curată fără Redis.
-- **Auth** cu o singură sesiune; token-ul Frigate stă exclusiv într-un cookie HttpOnly, niciodată în JavaScript.
-- **RO/EN**, cu româna implicită și pluralizare corectă prin `Intl.PluralRules`.
+- **Review grid** with filters kept in the URL — camera, label, zone, time range, score, clip, state, free-text search. A shared link reproduces exactly what you were looking at.
+- **Local search** over a PostgreSQL read model: `tsvector` for full-text and `pg_trgm` as a typo fallback, plus diacritics normalized in the DB.
+- **Per-day timeline** showing what was recorded, where the gaps are and where events fall; day → hour zoom.
+- **Review player** with a single HLS manifest per continuous interval. "Next event" is a `currentTime` assignment, not a player reload.
+- **Live** through go2rtc MSE, lazy per tile, with a snapshot fallback when the stream doesn't start.
+- **Sync worker** that keeps the read model current (backfill, incremental, reconciliation), with leadership via an advisory lock and clean degradation without Redis.
+- **Auth** with a single session; the Frigate token lives exclusively in an HttpOnly cookie, never in JavaScript.
+- **RO/EN**, with Romanian as the default and correct pluralization through `Intl.PluralRules`.
 
-## Capturi
+## Screenshots
 
 ### Desktop
 
 | | |
 |---|---|
-| ![Detaliu eveniment](docs/screenshots/event-detail-desktop.png) | ![Cronologie](docs/screenshots/timeline-desktop.png) |
-| **Detaliu eveniment** — player, moduri de redare, scrubber cu preview, metadate, note și tag-uri | **Cronologie** — ce e înregistrat, găuri, marcaje colorate după etichetă |
-| ![Live](docs/screenshots/live-desktop.png) | ![Setări](docs/screenshots/settings-desktop.png) |
-| **Live** — MSE prin proxy, o singură pistă audio, tile-uri leneșe | **Setări** — server, camere, preferințe, retenție, sync manual |
+| ![Event detail](docs/screenshots/event-detail-desktop.png) | ![Timeline](docs/screenshots/timeline-desktop.png) |
+| **Event detail** — player, playback modes, scrubber with preview, metadata, notes and tags | **Timeline** — what is recorded, gaps, markers colored by label |
+| ![Live](docs/screenshots/live-desktop.png) | ![Settings](docs/screenshots/settings-desktop.png) |
+| **Live** — MSE through the proxy, a single audio track, lazy tiles | **Settings** — server, cameras, preferences, retention, manual sync |
 
-### Mobil
+### Mobile
 
 <p>
-  <img src="docs/screenshots/events-mobile.png" alt="Grid pe mobil" width="300">
-  <img src="docs/screenshots/event-detail-mobile.png" alt="Detaliu pe mobil" width="300">
+  <img src="docs/screenshots/events-mobile.png" alt="Event grid on mobile" width="300">
+  <img src="docs/screenshots/event-detail-mobile.png" alt="Event detail on mobile" width="300">
 </p>
 
-Pe telefon filtrele pornesc pliate — prima pagină arată evenimente, nu formularul de filtre.
+On a phone the filters start collapsed — the first screen shows events, not the filter form.
 
 ## Stack
 
-| Strat | Alegere | De ce |
+| Layer | Choice | Why |
 |---|---|---|
-| Backend | Rust + [laravel-rust](https://laravel.com/rust) 0.1.6 (Axum + Tokio) | request handling, auth, migrări, queue |
-| Frontend | [SolidJS](https://www.solidjs.com) + Inertia v3 + TypeScript + Tailwind v4 | reactivitate fină fără virtual DOM, pagini server-renderizate |
-| Date | PostgreSQL 16 | read model cu JSONB, FTS și indexuri parțiale |
-| Cache | Redis 7 (opțional) | timeline-uri 10 s; aplicația merge și fără el |
-| Media | nginx ca proxy same-origin `/frigate/` | HLS, thumbnails și WSS direct din Frigate, fără să treacă prin Rust |
+| Backend | Rust + [laravel-rust](https://laravel.com/rust) 0.1.6 (Axum + Tokio) | request handling, auth, migrations, queue |
+| Frontend | [SolidJS](https://www.solidjs.com) + Inertia v3 + TypeScript + Tailwind v4 | fine-grained reactivity without a virtual DOM, server-driven pages |
+| Data | PostgreSQL 16 | read model with JSONB, FTS and partial indexes |
+| Cache | Redis 7 (optional) | 10 s timelines; the app also works without it |
+| Media | nginx as a same-origin `/frigate/` proxy | HLS, thumbnails and WSS go straight from Frigate, without passing through Rust |
 
-## Pornire rapidă (dezvoltare)
+## Quick start (development)
 
-Necesită Rust, Node 22+, PostgreSQL 16 și (opțional) Redis.
+Requires Rust, Node 22+, PostgreSQL 16 and (optionally) Redis.
 
 ```sh
-cp .env.example .env          # completează FRIGATE_URL și DATABASE_URL
+cp .env.example .env          # fill in FRIGATE_URL and DATABASE_URL
 cargo run -- migrate
 npm ci && npm run build
 cargo run                     # http://127.0.0.1:8000
 ```
 
-Pentru HLS și live e nevoie de proxy-ul nginx: vezi [`deploy/README.md`](deploy/README.md) §7, care explică și de ce media nu trece prin Rust.
+HLS and live need the nginx proxy: see [`deploy/README.md`](deploy/README.md) §7, which also explains why media doesn't go through Rust.
 
 ## Deploy
 
-Stack-ul de producție e un compose separat care se alătură rețelei Frigate — Frigate rămâne neatins.
+The production stack is a separate compose file that joins the Frigate network — Frigate itself is left untouched.
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
 ```
 
-Pentru un host accesibil doar prin VPN (TLS terminat de un reverse proxy extern sau de Netbird), se adaugă și [`deploy/docker-compose.vpn.yml`](deploy/docker-compose.vpn.yml).
+For a host reachable only over a VPN (TLS terminated by an external reverse proxy or by Netbird), also add [`deploy/docker-compose.vpn.yml`](deploy/docker-compose.vpn.yml).
 
-Instanța de producție e în rețeaua **Netbird**: `https://nvr-cogealac.dn.onlinedigital.ro` → `100.116.148.12:8088`.
+The production instance is on the **Netbird** network: `https://nvr-cogealac.dn.onlinedigital.ro` → `100.116.148.12:8088`.
 
-- [`deploy/bootstrap.sh`](deploy/bootstrap.sh) — primul deploy, idempotent: `.env` generat, build, migrări, primul cont.
-- [`deploy/update.sh`](deploy/update.sh) — pentru cron: nu face nimic dacă upstream nu are commit nou; altfel rebuild, migrare și **rollback automat** dacă aplicația nu devine sănătoasă.
-- [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) — instalare, upgrade, backup/restore, depanare la 2 noaptea.
+- [`deploy/bootstrap.sh`](deploy/bootstrap.sh) — first deploy, idempotent: generated `.env`, build, migrations, first account.
+- [`deploy/update.sh`](deploy/update.sh) — meant for cron: does nothing if upstream has no new commit; otherwise rebuilds, migrates and **rolls back automatically** if the app doesn't become healthy.
+- [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) — install, upgrade, backup/restore, troubleshooting at 2 a.m.
 
-## Cum e construit
+## How it's built
 
-Câteva decizii care se văd în cod:
+A few decisions that show in the code:
 
-- **Un singur origin.** Browserul vorbește doar cu aplicația; nginx proxy-ează `/frigate/` path-preserving către Frigate. HLS, thumbnails și WSS ajung direct, cu `sendfile` și `Range` nativ, fără un buffer în userspace.
-- **Read model local, nu proxy de API.** Evenimentele sunt sincronizate în PostgreSQL, ca filtrarea, căutarea și paginarea să fie indexate local. Frigate paginează doar cu `offset` și nu are căutare text.
-- **Interval, nu eveniment.** Evenimentele apropiate se contopesc în intervale continue (pad 4 s, gol ≤ 20 s), fiecare cu un manifest HLS. „Next event" devine un seek.
-- **Un singur scriitor.** Sync-ul ia un `pg_try_advisory_lock` pe o conexiune privată; Redis nu e pe calea critică.
-- **Serverul rămâne sursa de adevăr.** `firstPage` vine din DB cu același parser de query-string ca API-ul JSON, iar UI-ul optimist se reconciliază cu răspunsul serverului.
+- **A single origin.** The browser only talks to the app; nginx proxies `/frigate/` path-preserving to Frigate. HLS, thumbnails and WSS arrive directly, with `sendfile` and native `Range`, without a userspace buffer.
+- **A local read model, not an API proxy.** Events are synced into PostgreSQL so filtering, search and pagination are indexed locally. Frigate paginates only with `offset` and has no text search.
+- **Interval, not event.** Nearby events merge into continuous intervals (4 s padding, gap ≤ 20 s), each with an HLS manifest. "Next event" becomes a seek.
+- **A single writer.** The sync takes a `pg_try_advisory_lock` on a private connection; Redis is not on the critical path.
+- **The server stays the source of truth.** `firstPage` comes from the DB using the same query-string parser as the JSON API, and the optimistic UI reconciles with the server response.
 
-Documentația de arhitectură e în [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), referința API măsurată pe Frigate 0.18.4 în [`docs/frigate-api.md`](docs/frigate-api.md), iar istoricul celor 33 de PBIs (inclusiv ce a fost deviat și de ce) în [`pbis/`](pbis/).
+Architecture docs are in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), the API reference measured on Frigate 0.18.4 in [`docs/frigate-api.md`](docs/frigate-api.md), and the history of the 33 PBIs (including what was deviated from and why) in [`pbis/`](pbis/).
 
-## Teste
+## Tests
 
 ```sh
-cargo test          # 212 teste: client Frigate pe wiremock, schema, sync, auth, API, SSE
+cargo test          # 212 tests: Frigate client on wiremock, schema, sync, auth, API, SSE
 npm run types:check
-npx vitest run      # 370 teste
+npx vitest run      # 370 tests
 npm run build
 ```
 
-## Limitări cunoscute
+## Known limitations
 
-Onest, pentru că sunt notate în evidence-ul fiecărui PBI:
+Stated honestly, because each is recorded in the evidence of its PBI:
 
-- **Cronologia încarcă greu la rece** (~10 s pentru o zi): ferestrele de 2 h se derivează secvențial. Următorul pas e paralelizarea lor.
-- **ETag-ul feed-ului se schimbă la fiecare ciclu de sync**, pentru că suprapunerea de 60 s re-upsertuiește cel mai recent eveniment.
-- **Retenția e o preferință stocată**, nu o curățenie aplicată; ștergerea metadatelor vechi nu e implementată.
-- **MQTT nu e folosit**: sincronizarea e prin polling la 15 s, deci un eveniment poate apărea cu întârziere de până la 15 s. Frigate publică deja pe `frigate/events`, deci e o îmbunătățire naturală.
-- **Fără Playwright în repo**: verificările în browser există, dar au rulat manual, nu în CI.
-- **`trust_proxies` nu e configurat**: în spatele unui reverse proxy, rate-limit-ul de login vede IP-ul proxy-ului, nu al clientului.
-- Unele funcții ale Frigate 0.18 nu există pe build-ul curent (`/recordings/coverage`, ruta pinned `main`); aplicația le detectează și degradează, iar [`docs/frigate-api.md`](docs/frigate-api.md) documentează exact ce răspunde serverul.
+- **The timeline is slow on a cold load** (~10 s for a day): the 2 h windows are derived sequentially. The next step is to parallelize them.
+- **The feed ETag changes on every sync cycle**, because the 60 s overlap re-upserts the most recent event.
+- **Retention is a stored preference**, not an enforced cleanup; deleting old metadata is not implemented.
+- **MQTT is not used**: sync is by polling every 15 s, so an event can appear up to 15 s late. Frigate already publishes on `frigate/events`, so this is a natural improvement.
+- **No Playwright in the repo**: browser checks exist, but were run manually, not in CI.
+- **`trust_proxies` is not configured**: behind a reverse proxy, the login rate limit sees the proxy's IP, not the client's.
+- Some Frigate 0.18 features don't exist on the current build (`/recordings/coverage`, the pinned `main` route); the app detects them and degrades, and [`docs/frigate-api.md`](docs/frigate-api.md) documents exactly what the server answers.
 
-## Licență
+## License
 
-MIT — vezi [`LICENSE.md`](LICENSE.md).
+MIT — see [`LICENSE.md`](LICENSE.md).
