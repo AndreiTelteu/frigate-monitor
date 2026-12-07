@@ -290,7 +290,7 @@ export default function Scrubber(props: ScrubberProps) {
                     return (
                         <div class="pointer-events-none absolute inset-x-0 bottom-full mb-10 z-30">
                             <div
-                                class="absolute -translate-x-1/2"
+                                class="absolute bottom-0 -translate-x-1/2"
                                 style={{ left: `${left()}px`, width: `${PREVIEW_WIDTH}px` }}
                                 data-scrubber-preview="true"
                             >
