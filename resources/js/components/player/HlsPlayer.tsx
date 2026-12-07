@@ -3,6 +3,7 @@ import {
     For,
     Show,
     createEffect,
+    createMemo,
     createSignal,
     createUniqueId,
     onCleanup,
@@ -97,6 +98,23 @@ export default function HlsPlayer(props: HlsPlayerProps) {
 
     const rate = () => local.rate ?? ownRate();
     const muted = () => local.muted ?? ownMuted();
+
+    /**
+     * The one polite announcement of the player. Buffering, play/pause and speed all go through it
+     * so a screen reader hears the state once, and an error is left to `ErrorState` — that panel is
+     * a live region of its own, so reporting it here too would say everything twice.
+     */
+    const status = createMemo(() => {
+        if (error()) {
+            return '';
+        }
+
+        if (phase() === 'loading') {
+            return 'Loading recording…';
+        }
+
+        return playing() ? `Playing at ${rate()}× speed` : 'Paused';
+    });
 
     const changeRate = (value: number) => {
         const next = clampPlaybackRate(value);
@@ -320,8 +338,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
             class={cx('overflow-hidden rounded-panel border border-line bg-black', local.class)}
             role="group"
             aria-label="Recording player"
-            aria-busy={phase() === 'loading'}
-            aria-keyshortcuts="Space K M ArrowLeft ArrowRight 1 2 3 4"
+            aria-keyshortcuts="Space K M F ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight , . 1 2 3 4"
             data-player-surface="true"
             tabindex="0"
             onKeyDown={(event) => {
@@ -361,7 +378,13 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                 event.stopPropagation();
             }}
         >
-            <div class="relative">
+            <Show when={status()}>
+                <p class="sr-only" role="status" aria-live="polite" data-player-status="true">
+                    {status()}
+                </p>
+            </Show>
+
+            <div class="relative" aria-busy={phase() === 'loading'}>
                 <video
                     ref={video}
                     class="aspect-video w-full bg-black"
@@ -410,13 +433,10 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                 <Show when={phase() === 'loading'}>
                     <div
                         class="pointer-events-none absolute inset-0 grid place-items-center bg-canvas/30"
-                        role="status"
+                        data-player-loading="true"
+                        aria-hidden="true"
                     >
-                        <span
-                            class="size-8 animate-spin rounded-full border-2 border-line-strong border-t-accent"
-                            aria-hidden="true"
-                        />
-                        <span class="sr-only">Loading recording…</span>
+                        <span class="size-8 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
                     </div>
                 </Show>
 
@@ -450,8 +470,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                     <Button
                         variant="ghost"
                         size="sm"
-                        aria-label={muted() ? 'Mute' : 'Unmute'}
-                        aria-pressed={muted()}
+                        aria-label={muted() ? 'Unmute' : 'Mute'}
                         onClick={toggleMute}
                     >
                         <span aria-hidden="true">{muted() ? '🔇' : '🔊'}</span>
@@ -480,7 +499,6 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                                 variant="ghost"
                                 size="sm"
                                 aria-label={pip() ? 'Exit picture in picture' : 'Picture in picture'}
-                                aria-pressed={pip()}
                                 onClick={() => void togglePip()}
                             >
                                 <span aria-hidden="true">⧉</span>
@@ -491,7 +509,6 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                             variant="ghost"
                             size="sm"
                             aria-label={fullscreen() ? 'Exit fullscreen' : 'Fullscreen'}
-                            aria-pressed={fullscreen()}
                             onClick={toggleFullscreen}
                         >
                             <span aria-hidden="true">⛶</span>

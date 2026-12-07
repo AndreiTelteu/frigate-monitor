@@ -49,7 +49,7 @@ export type TimelinePageProps = {
     error: string | null;
 };
 
-const LABEL = 'text-2xs font-medium tracking-[0.14em] text-fg-subtle uppercase';
+const LABEL = 'text-2xs font-medium tracking-[0.14em] text-fg-muted uppercase';
 const FIELD = 'space-y-1.5';
 
 function boxStyle(box: Box): Record<string, string> {
@@ -145,7 +145,7 @@ export default function TimelineView(props: TimelinePageProps) {
                     {zoom().level === 'hour' ? 'hour view' : 'day view'}
                 </Badge>
                 <Show when={props.markers.length > 0}>
-                    <span class="text-xs text-fg-subtle">{props.markers.length} events</span>
+                    <span class="text-xs text-fg-muted">{props.markers.length} events</span>
                 </Show>
             </header>
 
@@ -170,8 +170,10 @@ export default function TimelineView(props: TimelinePageProps) {
                 </div>
 
                 <div class={`${FIELD} sm:col-span-1 lg:col-span-2`}>
-                    <span class={LABEL}>Day</span>
-                    <div class="flex items-center gap-1.5">
+                    <span class={LABEL} id="timeline-day-label">
+                        Day
+                    </span>
+                    <div class="flex items-center gap-1.5" role="group" aria-labelledby="timeline-day-label">
                         <Button
                             variant="secondary"
                             size="sm"
@@ -218,8 +220,10 @@ export default function TimelineView(props: TimelinePageProps) {
                 </div>
 
                 <div class={FIELD}>
-                    <span class={LABEL}>Zoom</span>
-                    <div class="flex gap-1.5">
+                    <span class={LABEL} id="timeline-zoom-label">
+                        Zoom
+                    </span>
+                    <div class="flex gap-1.5" role="group" aria-labelledby="timeline-zoom-label">
                         <Button
                             size="sm"
                             variant={zoom().level === 'day' ? 'primary' : 'secondary'}
@@ -266,7 +270,7 @@ export default function TimelineView(props: TimelinePageProps) {
                         <For each={ticks()}>
                             {(tick) => (
                                 <span
-                                    class="absolute top-0 text-2xs text-fg-subtle"
+                                    class="absolute top-0 text-2xs text-fg-muted"
                                     style={{
                                         left: `${tick.fraction * 100}%`,
                                         transform:
@@ -353,7 +357,7 @@ export default function TimelineView(props: TimelinePageProps) {
                                 return (
                                     <button
                                         type="button"
-                                        class="relative h-8 border-b-2 text-2xs text-fg-subtle transition-colors hover:bg-white/5"
+                                        class="relative h-8 border-b-2 text-2xs text-fg-muted transition-colors hover:bg-white/5"
                                         classList={{
                                             'border-success bg-success/15 text-fg': hourHasRecording(
                                                 props.coverage.spans,
@@ -379,7 +383,7 @@ export default function TimelineView(props: TimelinePageProps) {
                         </For>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-fg-subtle">
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-fg-muted">
                         <span class="flex items-center gap-1">
                             <span class="inline-block h-2 w-4 rounded-[1px] bg-success/40" />
                             recorded
@@ -398,10 +402,13 @@ export default function TimelineView(props: TimelinePageProps) {
                             <span class="inline-block h-2 w-4 rounded-[1px] bg-label-person" />
                             event, coloured by label
                         </span>
-                        <span class="ml-auto">click a bar to open the event, click the track to zoom to an hour</span>
+                        <span class="ml-auto">
+                            click a bar to open the event; click the track to zoom to that hour, or
+                            use the hour buttons below from the keyboard
+                        </span>
                     </div>
 
-                    <p class="min-h-4 font-mono text-2xs text-fg-subtle" role="status" aria-live="polite">
+                    <p class="min-h-4 font-mono text-2xs text-fg-muted" role="status" aria-live="polite">
                         <Show when={hovered()} fallback={selected() ? markerTooltip(selected()!) : ''}>
                             {(marker) => markerTooltip(marker())}
                         </Show>
@@ -423,7 +430,7 @@ export default function TimelineView(props: TimelinePageProps) {
                             class="ml-auto rounded-control border border-line-strong bg-surface-raised px-3 py-1.5 text-sm text-fg hover:bg-surface-overlay"
                             href={eventUrl(marker().id, marker().start_time)}
                         >
-                            Open in player →
+                            Open in player <span aria-hidden="true">→</span>
                         </a>
                     </div>
                 )}

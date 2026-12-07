@@ -160,7 +160,9 @@ export default function LiveGrid(props: LivePageProps) {
         <section class="space-y-4">
             <header class="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h1 class="text-2xl font-semibold tracking-tight text-fg">Live</h1>
-                <p class="text-sm text-fg-muted">{summary()}</p>
+                <p class="text-sm text-fg-muted" role="status" aria-live="polite">
+                    {summary()}
+                </p>
 
                 <div class="ml-auto flex items-center gap-1" role="group" aria-label="Grid layout">
                     <For each={LIVE_LAYOUTS}>
@@ -182,13 +184,14 @@ export default function LiveGrid(props: LivePageProps) {
                 <div
                     class="flex flex-wrap items-center gap-2 rounded-panel border border-warning/40 bg-warning/8 px-3 py-2"
                     role="status"
+                    aria-live="polite"
                 >
                     <Badge tone="warning">go2rtc unavailable</Badge>
                     <p class="text-xs text-fg-muted">
                         The stream list could not be read, so every tile falls back to its latest
                         snapshot.
                         <Show when={props.go2rtcStatus.message}>
-                            {(message) => <span class="text-fg-subtle"> {message()}</span>}
+                            {(message) => <span class="text-fg-muted"> {message()}</span>}
                         </Show>
                     </p>
                 </div>
@@ -226,11 +229,12 @@ export default function LiveGrid(props: LivePageProps) {
                 </div>
             </Show>
 
-            <p class="text-2xs text-fg-subtle">
+            <p class="text-2xs text-fg-muted">
                 Tiles start when they scroll into view; at most {MAX_LIVE_STREAMS} streams run at
                 once, and the least visible tile gives up its slot first. Only one tile plays audio —
                 unmuting another moves the lane. A hidden tab stops every stream and restarts the
-                visible ones on return. Double-click a tile for fullscreen.
+                visible ones on return. Every tile has a fullscreen button (or double-click it with a
+                mouse).
             </p>
         </section>
     );

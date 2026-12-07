@@ -17,7 +17,6 @@ import Thumbnail from '../../components/ui/Thumbnail';
 import { cx } from '../../lib/classes';
 import type { EventCardData } from '../../lib/events';
 import { isLiveEvent } from '../../lib/events-store';
-import { labelDisplayName } from '../../lib/labels';
 import { hasPriority, liveThumbnailUrl } from '../../lib/thumbnails';
 
 import { GRID_GAP, rowCountFor, rowHeightFor, rowRangeFor, columnsForWidth } from './grid';
@@ -28,6 +27,8 @@ export type EventGridProps = {
     hoverPreview?: boolean;
     /** The store's cache-buster: a live card's thumbnail URL changes with every tick. */
     thumbnailTick?: number;
+    /** Id of the visible keyboard hint, so the results region explains itself on focus. */
+    describedBy?: string;
 };
 
 const CARD =
@@ -224,6 +225,7 @@ export default function EventGrid(props: EventGridProps) {
             tabIndex={-1}
             role="region"
             aria-label="Event results"
+            aria-describedby={props.describedBy}
             class="relative outline-none"
             style={{ height: `${virtualizer.getTotalSize()}px` }}
         >
@@ -297,7 +299,7 @@ type EventCardProps = {
 };
 
 const LIVE_BOX = 'relative aspect-video w-full overflow-hidden bg-surface-raised';
-const LIVE_PLACEHOLDER = 'flex h-full w-full items-center justify-center text-2xs text-fg-subtle';
+const LIVE_PLACEHOLDER = 'flex h-full w-full items-center justify-center text-2xs text-fg-muted';
 const LIVE_IMAGE =
     'h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]';
 
@@ -307,8 +309,11 @@ const LIVE_IMAGE =
  * `Thumbnail` derives its URL from the event id alone, which is what keeps it cacheable for a
  * finished event; a live one is rewritten by Frigate, so its URL has to change with the store's
  * `thumbnailTick`. Hover previews stay off here for the same reason they are off everywhere else.
+ *
+ * The image is decorative inside the card link: the caption below already names the camera and the
+ * label, so an alt text here would only make a screen reader say the same thing twice.
  */
-function LiveThumbnail(props: { eventId: string; alt: string; index: number; tick: number }) {
+function LiveThumbnail(props: { eventId: string; index: number; tick: number }) {
     const [failedSource, setFailedSource] = createSignal('');
     const src = () => liveThumbnailUrl(props.eventId, props.tick);
     const failed = () => src() !== '' && failedSource() === src();
@@ -326,7 +331,7 @@ function LiveThumbnail(props: { eventId: string; alt: string; index: number; tic
             >
                 <img
                     src={src()}
-                    alt={props.alt}
+                    alt=""
                     width="640"
                     height="360"
                     loading={hasPriority(props.index) ? 'eager' : 'lazy'}
@@ -356,7 +361,6 @@ function EventCard(props: EventCardProps) {
     });
 
     const live = () => isLiveEvent(props.event);
-    const alt = () => `${props.event.camera} ${labelDisplayName(props.event.label)}`;
     const score = () => (props.event.top_score === null ? null : props.event.top_score.toFixed(2));
 
     return (
@@ -373,9 +377,10 @@ function EventCard(props: EventCardProps) {
             <Show
                 when={live()}
                 fallback={
+                    // Decorative: the caption below is the card's name, so an alt would repeat it.
                     <Thumbnail
                         eventId={props.event.id}
-                        alt={alt()}
+                        alt=""
                         index={props.index}
                         hoverPreview={props.hoverPreview}
                     />
@@ -383,7 +388,6 @@ function EventCard(props: EventCardProps) {
             >
                 <LiveThumbnail
                     eventId={props.event.id}
-                    alt={alt()}
                     index={props.index}
                     tick={props.thumbnailTick}
                 />
@@ -399,7 +403,7 @@ function EventCard(props: EventCardProps) {
                 <p class="truncate text-xs text-fg-muted">
                     {props.event.camera} · {formatTime(props.event.start_time)}
                 </p>
-                <p class={cx('truncate text-2xs text-fg-subtle')}>
+                <p class={cx('truncate text-2xs text-fg-muted')}>
                     {formatDuration(props.event.start_time, props.event.end_time)}
                     <Show when={score() !== null}> {` · score ${score()}`}</Show>
                     <Show when={props.event.has_clip}> {' · clip'}</Show>

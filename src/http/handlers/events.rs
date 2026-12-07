@@ -20,7 +20,7 @@ use serde::Serialize;
 use crate::frigate;
 use crate::http::handlers::event_feed::{EventItem, parse_filters};
 use crate::models::event::{self, Event, Filters};
-use crate::models::{Camera, EventNote, Tag};
+use crate::models::{Camera, EventNote, Tag, User, tag};
 use crate::player::{self, EventRef, Range, playlist, ranges, timeline};
 use crate::sync::state::{self, ServerSync};
 
@@ -74,7 +74,15 @@ pub async fn index(request: Request) -> laravel::Result<Page> {
 /// The local row is the source of truth for the header and the metadata panel, so a cold deep
 /// link never waits for the NVR. The playback body is the same one the JSON endpoint returns;
 /// when it cannot be built the page still renders and says why.
-pub async fn show(Params(id): Params<String>) -> laravel::Result<Page> {
+///
+/// The page also owns the write side of its notes and tags panels, so it receives the CSRF token
+/// and the server's full tag catalogue: the client only ever composes requests to this app, never
+/// to Frigate.
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Params(id): Params<String>,
+    request: Request,
+) -> laravel::Result<Page> {
     let Some(event) = Event::query().filter(Event::id.eq(&id)).first().await? else {
         return Err(laravel::abort(404));
     };
@@ -83,8 +91,14 @@ pub async fn show(Params(id): Params<String>) -> laravel::Result<Page> {
         prev: neighbour(&event, Direction::Older).await?,
         next: neighbour(&event, Direction::Newer).await?,
     };
-    let notes = notes(&event.id).await?;
+    let notes = notes(&event.id, Some(user.id)).await?;
     let tags = tags(&event.id).await?;
+    let available_tags = tag::catalogue(event.server_id)
+        .await?
+        .into_iter()
+        .map(TagItem::from)
+        .collect();
+    let csrf_token = request.session().map(|session| session.token()).unwrap_or_default();
     let (playback, playback_error) = match review_payload(&event).await {
         Ok(playback) => (Some(playback), None),
         Err(reason) => (None, Some(reason)),
@@ -100,6 +114,8 @@ pub async fn show(Params(id): Params<String>) -> laravel::Result<Page> {
             neighbors,
             notes,
             tags,
+            available_tags,
+            csrf_token,
         },
     ))
 }
@@ -134,14 +150,23 @@ async fn neighbour(event: &Event, direction: Direction) -> laravel::Result<Optio
     query.first::<event::Marker>().await
 }
 
-pub(crate) async fn notes(event_id: &str) -> laravel::Result<Vec<NoteItem>> {
+/// The notes of one event, oldest first. `viewer` marks the current user's own notes so the page
+/// can offer a delete button only where it would be accepted; the export reads the same list with
+/// no viewer and therefore no ownership flag.
+pub(crate) async fn notes(event_id: &str, viewer: Option<u64>) -> laravel::Result<Vec<NoteItem>> {
     let notes: Vec<EventNote> = EventNote::query()
         .filter(EventNote::event_id.eq(event_id))
         .order_by(col("created_at").asc())
         .get()
         .await?;
 
-    Ok(notes.into_iter().map(NoteItem::from).collect())
+    Ok(notes
+        .into_iter()
+        .map(|note| match viewer {
+            Some(viewer_id) => NoteItem::for_viewer(note, viewer_id),
+            None => NoteItem::from(note),
+        })
+        .collect())
 }
 
 pub(crate) async fn tags(event_id: &str) -> laravel::Result<Vec<TagItem>> {
@@ -357,6 +382,10 @@ struct ShowPage {
     neighbors: Neighbors,
     notes: Vec<NoteItem>,
     tags: Vec<TagItem>,
+    /// Every tag of this event's server, whether attached or not, for the selector.
+    available_tags: Vec<TagItem>,
+    /// The web group's CSRF token, for the panels' JSON writes.
+    csrf_token: String,
 }
 
 #[derive(Serialize)]
@@ -384,6 +413,19 @@ pub(crate) struct NoteItem {
     body: String,
     /// Epoch seconds, like every other time the API sends.
     created_at: i64,
+    /// Present only when the list was read for a viewer: true for a note that viewer wrote.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mine: Option<bool>,
+}
+
+impl NoteItem {
+    /// The same row as [`From`], plus the ownership flag the detail page's panel needs.
+    pub(crate) fn for_viewer(note: EventNote, viewer_id: u64) -> Self {
+        Self {
+            mine: Some(note.user_id == Some(viewer_id)),
+            ..Self::from(note)
+        }
+    }
 }
 
 impl From<EventNote> for NoteItem {
@@ -392,6 +434,7 @@ impl From<EventNote> for NoteItem {
             id: note.id,
             body: note.body,
             created_at: note.created_at.as_second(),
+            mine: None,
         }
     }
 }

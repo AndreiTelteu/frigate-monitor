@@ -3,7 +3,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
-use crate::http::handlers::{api, auth, events, live, metrics, settings, timeline};
+use crate::http::handlers::{api, auth, event_annotations, events, live, metrics, settings, timeline};
 
 pub fn routes(route: &mut Router) {
     route.get("/login", auth::show_login);
@@ -42,6 +42,14 @@ pub fn routes(route: &mut Router) {
         route.get("/api/timeline", api::timeline::index);
         route.get("/api/health", api::health::show);
         route.get("/api/stream", api::stream::index);
+
+        // The notes/tags panels' write path. They live in the web group with the pages they serve,
+        // so the session guard and CSRF apply as they do to every other form; the JSON responses
+        // let the panels reconcile an optimistic row with what was stored.
+        route.post("/api/events/{event}/notes", event_annotations::notes::store);
+        route.delete("/api/events/{event}/notes/{note}", event_annotations::notes::destroy);
+        route.post("/api/events/{event}/tags", event_annotations::tags::store);
+        route.delete("/api/events/{event}/tags/{tag}", event_annotations::tags::destroy);
 
         // Off unless `METRICS_ENABLED=true`; see the handler for why it stays behind the login.
         route.get("/metrics", metrics::show);

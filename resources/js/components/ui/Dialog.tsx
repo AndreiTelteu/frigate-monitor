@@ -20,6 +20,11 @@ export type DialogProps = Omit<
  * Controlled native <dialog>. The caller owns the `open` signal, so no modal state
  * leaks into a global store; Escape, backdrop click and the close button all route
  * back through onClose.
+ *
+ * `showModal` gives the modal its own focus trap, `aria-modal` and focus restoration to the
+ * invoker — PBI 029's rule is that dialogs are the only place that traps focus, so nothing here
+ * adds a second mechanism. The `close` listener keeps the controlled signal honest if the element
+ * is dismissed by the platform rather than by one of the handlers above.
  */
 export default function Dialog(props: DialogProps) {
     const [local, rest] = splitProps(props, [
@@ -59,6 +64,13 @@ export default function Dialog(props: DialogProps) {
             onCancel={(event) => {
                 event.preventDefault();
                 local.onClose();
+            }}
+            onClose={() => {
+                // Fires after our own `dialog.close()` too; only a platform dismissal (or a child
+                // that closes the element directly) finds the caller still expecting it open.
+                if (local.open) {
+                    local.onClose();
+                }
             }}
             onClick={(event) => {
                 if (event.target === event.currentTarget) {

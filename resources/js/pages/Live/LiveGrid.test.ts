@@ -257,9 +257,9 @@ describe('LiveGrid', () => {
 
         expect(players[0].muted).toBe(true);
         expect(players[1].muted).toBe(false);
-        expect(
-            screen.getByRole('button', { name: 'Mute garden' }).getAttribute('aria-pressed'),
-        ).toBe('true');
+        // The label describes the next action, so an unmuted tile offers "Mute <camera>".
+        expect(screen.getByRole('button', { name: 'Mute garden' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Unmute garden' })).toBeNull();
     });
 
     it('reconnects to the sub-stream when the variant changes', async () => {
@@ -291,7 +291,11 @@ describe('LiveGrid', () => {
             '/frigate/live/mse/api/ws?src=garden',
         ]);
         expect(screen.getByText('This stream is H.265')).toBeTruthy();
-        expect(screen.getByRole('alert').textContent).toContain('H.265');
+        // The explanation is announced as a status, politely, and not as an interrupting alert.
+        expect(
+            screen.getByText('This stream is H.265').closest('[role="status"]'),
+        ).toBeTruthy();
+        expect(document.querySelector('[role="alert"]')).toBeNull();
         expect(document.querySelector('img')?.getAttribute('src')).toMatch(
             /^\/frigate\/api\/curte\/latest\.webp\?height=360&ts=\d+$/,
         );
@@ -309,8 +313,12 @@ describe('LiveGrid', () => {
 
         expect(players[0].destroyed).toBe(false);
         expect(players[1].destroyed).toBe(false);
-        expect(screen.getByRole('alert').textContent).toContain('go2rtc closed the socket');
-        expect(screen.getByRole('alert').textContent).toContain('Retrying automatically');
+
+        const failure = screen.getByText('go2rtc closed the socket');
+
+        expect(failure.closest('[role="status"]')).toBeTruthy();
+        expect(screen.getByText(/Retrying automatically/)).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Retry now' })).toBeTruthy();
     });
 
     it('persists the grid choice', async () => {
@@ -471,11 +479,67 @@ describe('LiveGrid', () => {
 
         expect(
             screen
-                .getByRole('link', { name: 'Open the latest snapshot of Curte' })
+                .getByRole('link', {
+                    name: 'Open the latest snapshot of Curte (opens in a new tab)',
+                })
                 .getAttribute('href'),
         ).toBe('/frigate/api/curte/latest.webp');
         expect(
             screen.getByRole('link', { name: 'Open the last event of Curte' }).getAttribute('href'),
         ).toBe('/events?cameras=curte');
+    });
+
+    it('names each tile and its state, and follows the state as it changes', async () => {
+        const { players } = mount();
+
+        StubObserver.emitAll(() => true);
+        await settle();
+
+        expect(screen.getByRole('group', { name: 'Curte camera, connecting' })).toBeTruthy();
+        expect(screen.getByRole('group', { name: 'garden camera, connecting' })).toBeTruthy();
+
+        players[0].handlers.onPlaying();
+        await settle();
+
+        expect(screen.getByRole('group', { name: 'Curte camera, live' })).toBeTruthy();
+
+        players[1].handlers.onError('go2rtc closed the socket');
+        await settle();
+
+        expect(screen.getByRole('group', { name: 'garden camera, error' })).toBeTruthy();
+    });
+
+    it('describes a queued or paused tile in words a screen reader can read', async () => {
+        const names = ['c1', 'c2', 'c3', 'c4', 'c5'];
+        mount({
+            cameras: names.map((name) => ({ name, friendlyName: null })),
+            streams: Object.fromEntries(names.map((name) => [name, { main: name, sub: null }])),
+            codecs: {},
+        });
+
+        StubObserver.emitAll(() => 1);
+        await settle();
+
+        expect(screen.getByRole('group', { name: 'c5 camera, connecting' })).toBeTruthy();
+        expect(screen.getAllByRole('group', { name: /camera, queued$/ })).toHaveLength(1);
+
+        setTabHidden(true);
+        await settle();
+
+        expect(screen.getAllByRole('group', { name: /camera, paused$/ })).toHaveLength(5);
+    });
+
+    it('opens a tile fullscreen from the keyboard, not only by double click', async () => {
+        mount();
+        await settle();
+
+        const tile = document.querySelector('[data-camera="curte"]') as HTMLElement;
+        const request = vi.fn().mockResolvedValue(undefined);
+
+        tile.requestFullscreen = request;
+
+        fireEvent.click(screen.getByRole('button', { name: 'Fullscreen Curte' }));
+
+        expect(request).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,0 +1,14 @@
+{
+  "id": "026",
+  "criteriaSatisfied": true,
+  "result": "The write path for notes and tags now exists: notes store/destroy and tags store/destroy with server-side validation (note body at most 4000 chars, tag name at most 64, colour validated as hex), CSRF from the web group, idempotent deletes and author scoping. Deleting a note requires matching both event_id and user_id; a foreign or repeated delete matches no row and still answers 204, so ownership cannot be probed and the optimistic rollback needs no special case. Attaching a tag that belongs to another server is rejected with 422 and an existing tag keeps its colour. The detail page receives availableTags and a csrfToken, lists notes with a mine flag, and supports adding, deleting with confirmation, attaching and detaching tags and creating a tag with a colour. The UI is optimistic but the server remains the truth: every successful write replaces the draft row with the server's row, and a failure removes or restores it and surfaces the server message. Every write leaves a structured tracing line with user_id, event_id, ip, action and subject. Nine feature tests cover create, list, delete, validation, author authorisation, cross-server tags, idempotency, unknown events, guests and audit capture.",
+  "limitations": "Delete is author-only: the users table has a role column but the User model does not expose it, so there is no admin concept to check and an admin-delete would need the model extended. Detach is a DELETE on the tag sub-resource rather than a POST, deviating from the plan's one-line route sketch. No Playwright spec exists in this repo, so the full flow is covered by feature tests and a live smoke rather than automated browser steps. The smoke tags and notes created during verification were removed from the dev database so it stays clean. My own browser pass proved a note can be written from the UI and appears immediately, but did not catch the delete confirmation dialog, so that path remains unexercised visually.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "notes_tags"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"]
+  ]
+}

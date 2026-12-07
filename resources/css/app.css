@@ -31,12 +31,12 @@
     --color-surface-raised: #151821;
     --color-surface-overlay: #1b1f2a;
     --color-line: #232834;
-    --color-line-strong: #343b4b;
+    --color-line-strong: #5c6577;
 
     /* Text */
     --color-fg: #e9ecf3;
     --color-fg-muted: #9aa3b6;
-    --color-fg-subtle: #677187;
+    --color-fg-subtle: #7d8aa3;
 
     /* Accent and status */
     --color-accent: #8b7cff;

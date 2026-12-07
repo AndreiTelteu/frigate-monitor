@@ -38,8 +38,22 @@ import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
 import ErrorState from '../../components/ui/ErrorState';
+import Input from '../../components/ui/Input';
+import Select from '../../components/ui/Select';
 import Skeleton from '../../components/ui/Skeleton';
 import AppLayout from '../../layouts/AppLayout';
+import {
+    addTag,
+    apiError,
+    availableToAttach,
+    draftNote,
+    insertNote,
+    removeNote,
+    removeTag,
+    resolveNote,
+    type NoteItem,
+    type TagItem,
+} from '../../lib/notes';
 import { clipFileName, shareUrl, sharedPosition } from '../../lib/share';
 import { wallTime } from '../../lib/vod';
 
@@ -66,6 +80,18 @@ type LoadedManifest = RangeManifest & {
     rangeIndex: number;
     /** `startPosition` for a new Hls instance, in seconds. */
     startAt: number;
+};
+
+/**
+ * The server's detail props, narrowed to what the annotation panels need: the page is the only
+ * writer of its own notes and tags, so it also receives the CSRF token and the server's whole tag
+ * catalogue for the selector.
+ */
+type ShowProps = Omit<ShowPageProps, 'notes' | 'tags'> & {
+    notes: NoteItem[];
+    tags: TagItem[];
+    availableTags: TagItem[];
+    csrfToken: string;
 };
 
 /** How long an idle prefetch may wait before it runs anyway. */
@@ -102,7 +128,7 @@ function message(error: unknown): string {
  * manifest per merged range, in-range moves are a `currentTime` write, and only a range change
  * rebuilds the Hls instance. The URL is replaced, not pushed, so Back leaves the review.
  */
-export default function Show(props: ShowPageProps) {
+export default function Show(props: ShowProps) {
     const page = usePage();
     const sourceId = () => eventIdFromUrl(page.url);
 
@@ -156,6 +182,202 @@ export default function Show(props: ShowPageProps) {
             return typeof window === 'undefined' ? null : window.localStorage;
         } catch {
             return null;
+        }
+    };
+
+    // Notes and tags are server state: every signal below starts from the props and, after a write,
+    // is rebuilt from what the endpoint stored. The only invented rows are the optimistic ones,
+    // and they are removed again when their request fails.
+    const [notes, setNotes] = createSignal<NoteItem[]>(
+        props.notes.map((note) => ({ ...note, mine: note.mine ?? false })),
+    );
+    const [attachedTags, setAttachedTags] = createSignal<TagItem[]>(props.tags);
+    const [tagCatalogue, setTagCatalogue] = createSignal<TagItem[]>(props.availableTags);
+    const [noteDraft, setNoteDraft] = createSignal('');
+    const [noteError, setNoteError] = createSignal<string | null>(null);
+    const [noteSaving, setNoteSaving] = createSignal(false);
+    const [tagError, setTagError] = createSignal<string | null>(null);
+    const [tagSaving, setTagSaving] = createSignal(false);
+    const [tagChoice, setTagChoice] = createSignal('');
+    const [newTagName, setNewTagName] = createSignal('');
+    const [newTagColor, setNewTagColor] = createSignal('#8b7cff');
+    let draftSequence = 0;
+
+    const freeTags = createMemo(() => availableToAttach(tagCatalogue(), attachedTags()));
+    const notesUrl = () => `/api/events/${encodeURIComponent(props.event.id)}/notes`;
+    const tagsUrl = () => `/api/events/${encodeURIComponent(props.event.id)}/tags`;
+
+    /** One JSON write with the page's CSRF token; a non-2xx becomes the message the panel shows. */
+    const write = async (method: string, url: string, body?: unknown): Promise<unknown> => {
+        const response = await fetch(url, {
+            method,
+            credentials: 'same-origin',
+            headers: {
+                accept: 'application/json',
+                'x-csrf-token': props.csrfToken,
+                ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const payload: unknown = await response.json().catch(() => null);
+
+        if (!response.ok) {
+            throw new Error(apiError(payload, response.status, 'The request failed'));
+        }
+
+        return payload;
+    };
+
+    const addNote = async (event: SubmitEvent) => {
+        event.preventDefault();
+
+        if (noteSaving()) {
+            return;
+        }
+
+        const body = noteDraft().trim();
+
+        if (!body) {
+            setNoteError('Write a note before saving it.');
+            return;
+        }
+
+        setNoteError(null);
+        setNoteSaving(true);
+
+        const draft = draftNote(--draftSequence, body, Math.floor(Date.now() / 1000));
+        setNotes((list) => insertNote(list, draft));
+        setNoteDraft('');
+
+        try {
+            const payload = (await write('POST', notesUrl(), { body })) as { note?: NoteItem };
+
+            if (!payload?.note) {
+                throw new Error('The note was saved, but the server sent no note back.');
+            }
+
+            setNotes((list) => resolveNote(list, draft.id, payload.note as NoteItem));
+        } catch (failure) {
+            setNotes((list) => removeNote(list, draft.id));
+            setNoteDraft(body);
+            setNoteError(message(failure));
+        } finally {
+            setNoteSaving(false);
+        }
+    };
+
+    const deleteNote = async (note: NoteItem) => {
+        if (!note.mine || note.pending) {
+            return;
+        }
+
+        if (
+            typeof window !== 'undefined' &&
+            !window.confirm('Delete this note? This cannot be undone.')
+        ) {
+            return;
+        }
+
+        setNoteError(null);
+        setNotes((list) => removeNote(list, note.id));
+
+        try {
+            await write('DELETE', `${notesUrl()}/${note.id}`);
+        } catch (failure) {
+            setNotes((list) => insertNote(list, note));
+            setNoteError(message(failure));
+        }
+    };
+
+    const attachTag = async (tag: TagItem) => {
+        if (tagSaving()) {
+            return;
+        }
+
+        setTagError(null);
+        setTagSaving(true);
+        setTagChoice('');
+        setAttachedTags((list) => addTag(list, tag));
+
+        try {
+            const payload = (await write('POST', tagsUrl(), { tag_id: tag.id })) as {
+                tag?: TagItem;
+            };
+
+            if (!payload?.tag) {
+                throw new Error('The tag was attached, but the server sent no tag back.');
+            }
+
+            setAttachedTags((list) => addTag(list, payload.tag as TagItem));
+            setTagCatalogue((list) => addTag(list, payload.tag as TagItem));
+        } catch (failure) {
+            setAttachedTags((list) => removeTag(list, tag.id));
+            setTagError(message(failure));
+        } finally {
+            setTagSaving(false);
+        }
+    };
+
+    const attachSelected = () => {
+        const tag = freeTags().find((entry) => entry.id === Number(tagChoice()));
+
+        if (tag) {
+            void attachTag(tag);
+        }
+    };
+
+    const createTag = async (event: SubmitEvent) => {
+        event.preventDefault();
+
+        if (tagSaving()) {
+            return;
+        }
+
+        const name = newTagName().trim();
+        const color = newTagColor();
+
+        if (!name) {
+            setTagError('Enter a tag name.');
+            return;
+        }
+
+        setTagError(null);
+        setTagSaving(true);
+
+        const draft: TagItem = { id: --draftSequence, name, color };
+        setAttachedTags((list) => addTag(list, draft));
+        setNewTagName('');
+
+        try {
+            const payload = (await write('POST', tagsUrl(), { name, color })) as {
+                tag?: TagItem;
+            };
+
+            if (!payload?.tag) {
+                throw new Error('The tag was created, but the server sent no tag back.');
+            }
+
+            const saved = payload.tag as TagItem;
+            setAttachedTags((list) => addTag(removeTag(list, draft.id), saved));
+            setTagCatalogue((list) => addTag(list, saved));
+        } catch (failure) {
+            setAttachedTags((list) => removeTag(list, draft.id));
+            setNewTagName(name);
+            setTagError(message(failure));
+        } finally {
+            setTagSaving(false);
+        }
+    };
+
+    const detachTag = async (tag: TagItem) => {
+        setTagError(null);
+        setAttachedTags((list) => removeTag(list, tag.id));
+
+        try {
+            await write('DELETE', `${tagsUrl()}/${tag.id}`);
+        } catch (failure) {
+            setAttachedTags((list) => addTag(list, tag));
+            setTagError(message(failure));
         }
     };
 
@@ -1177,18 +1399,17 @@ export default function Show(props: ShowPageProps) {
                             <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
                                 Tags
                             </h2>
+
                             <When
-                                when={props.tags.length > 0}
+                                when={attachedTags().length > 0}
                                 fallback={
-                                    <p class="text-xs text-fg-subtle">
-                                        No tags on this event. Tagging arrives in PBI 026.
-                                    </p>
+                                    <p class="text-xs text-fg-subtle">No tags on this event yet.</p>
                                 }
                             >
                                 <ul class="flex flex-wrap gap-1.5">
-                                    <For each={props.tags}>
+                                    <For each={attachedTags()}>
                                         {(tag) => (
-                                            <li>
+                                            <li class="inline-flex items-center gap-1">
                                                 <Badge
                                                     tone="neutral"
                                                     style={
@@ -1202,38 +1423,166 @@ export default function Show(props: ShowPageProps) {
                                                 >
                                                     {tag.name}
                                                 </Badge>
+                                                <button
+                                                    type="button"
+                                                    title={`Remove tag ${tag.name}`}
+                                                    aria-label={`Remove tag ${tag.name}`}
+                                                    class="h-5 w-5 rounded-pill text-2xs text-fg-subtle hover:bg-surface-overlay hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                                    onClick={() => void detachTag(tag)}
+                                                >
+                                                    ×
+                                                </button>
                                             </li>
                                         )}
                                     </For>
                                 </ul>
                             </When>
+
+                            <div class="mt-3 flex items-end gap-2">
+                                <label for="event-tag" class="block min-w-0 flex-1 text-2xs font-medium text-fg-muted">
+                                    Add an existing tag
+                                    <Select
+                                        id="event-tag"
+                                        class="mt-1"
+                                        value={tagChoice()}
+                                        disabled={freeTags().length === 0 || tagSaving()}
+                                        onChange={(event) => setTagChoice(event.currentTarget.value)}
+                                    >
+                                        <option value="">
+                                            {freeTags().length === 0 ? 'All tags are attached' : 'Choose a tag…'}
+                                        </option>
+                                        <For each={freeTags()}>
+                                            {(tag) => <option value={tag.id}>{tag.name}</option>}
+                                        </For>
+                                    </Select>
+                                </label>
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={!tagChoice() || tagSaving()}
+                                    onClick={attachSelected}
+                                >
+                                    Attach
+                                </Button>
+                            </div>
+
+                            <form class="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => void createTag(event)}>
+                                <label for="event-new-tag" class="block min-w-0 flex-1 text-2xs font-medium text-fg-muted">
+                                    New tag
+                                    <Input
+                                        id="event-new-tag"
+                                        class="mt-1"
+                                        maxLength={64}
+                                        placeholder="delivery, checked…"
+                                        value={newTagName()}
+                                        onInput={(event) => setNewTagName(event.currentTarget.value)}
+                                    />
+                                </label>
+                                <label for="event-tag-color" class="text-2xs font-medium text-fg-muted">
+                                    Colour
+                                    <input
+                                        id="event-tag-color"
+                                        type="color"
+                                        class="mt-1 block h-9 w-12 cursor-pointer rounded-control border border-line bg-surface-raised"
+                                        value={newTagColor()}
+                                        onInput={(event) => setNewTagColor(event.currentTarget.value)}
+                                    />
+                                </label>
+                                <Button type="submit" size="sm" disabled={tagSaving()}>
+                                    Create &amp; add
+                                </Button>
+                            </form>
+
+                            <When when={tagError()}>
+                                {(failure) => (
+                                    <p class="mt-2 text-xs text-danger" role="alert">
+                                        {failure()}
+                                    </p>
+                                )}
+                            </When>
+
+                            <p class="mt-2 text-2xs text-fg-subtle">
+                                Tags are shared by every event on this server; attaching an existing
+                                name reuses its colour. Changing a tag is a detach plus an attach.
+                            </p>
                         </section>
 
                         <section class="rounded-panel border border-line bg-surface p-4">
                             <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
                                 Notes
                             </h2>
+
                             <When
-                                when={props.notes.length > 0}
+                                when={notes().length > 0}
                                 fallback={
                                     <p class="text-xs text-fg-subtle">
-                                        No notes yet. Writing notes arrives in PBI 026.
+                                        No notes yet — the first one is yours.
                                     </p>
                                 }
                             >
                                 <ul class="space-y-2">
-                                    <For each={props.notes}>
+                                    <For each={notes()}>
                                         {(note) => (
                                             <li class="rounded-control border border-line bg-surface-raised px-3 py-2">
-                                                <p class="text-xs text-fg">{note.body}</p>
-                                                <p class="mt-1 text-2xs text-fg-subtle">
-                                                    {formatMoment(note.createdAt)}
+                                                <p class="text-xs whitespace-pre-wrap text-fg">
+                                                    {note.body}
                                                 </p>
+                                                <div class="mt-1 flex items-center gap-2">
+                                                    <p class="text-2xs text-fg-subtle">
+                                                        {formatMoment(note.createdAt)}
+                                                        {note.pending ? ' · saving…' : ''}
+                                                    </p>
+                                                    <When when={note.mine && !note.pending}>
+                                                        <button
+                                                            type="button"
+                                                            class="ml-auto text-2xs font-medium text-danger hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                                            onClick={() => void deleteNote(note)}
+                                                        >
+                                                            Delete
+                                                        </button>
+                                                    </When>
+                                                </div>
                                             </li>
                                         )}
                                     </For>
                                 </ul>
                             </When>
+
+                            <form class="mt-3 space-y-2" onSubmit={(event) => void addNote(event)}>
+                                <label for="event-note" class="block text-2xs font-medium text-fg-muted">
+                                    Add a note
+                                </label>
+                                <textarea
+                                    id="event-note"
+                                    rows={3}
+                                    maxLength={4000}
+                                    placeholder="What did you see?"
+                                    class="block w-full resize-y rounded-control border border-line bg-surface-raised px-3 py-2 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                                    value={noteDraft()}
+                                    onInput={(event) => setNoteDraft(event.currentTarget.value)}
+                                />
+                                <div class="flex items-center gap-2">
+                                    <Button type="submit" size="sm" disabled={noteSaving()}>
+                                        Save note
+                                    </Button>
+                                    <span class="ml-auto text-2xs text-fg-subtle">
+                                        {noteDraft().length}/4000
+                                    </span>
+                                </div>
+                            </form>
+
+                            <When when={noteError()}>
+                                {(failure) => (
+                                    <p class="mt-2 text-xs text-danger" role="alert">
+                                        {failure()}
+                                    </p>
+                                )}
+                            </When>
+
+                            <p class="mt-2 text-2xs text-fg-subtle">
+                                Notes stay in this app and are never sent to Frigate. Only the author
+                                can delete one; there is no admin role yet.
+                            </p>
                         </section>
 
                         <p class="text-2xs text-fg-subtle">

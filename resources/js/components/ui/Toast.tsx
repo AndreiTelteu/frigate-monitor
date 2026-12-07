@@ -24,16 +24,22 @@ export type ToastProps = JSX.HTMLAttributes<HTMLDivElement> & {
 /**
  * One toast item. The page owns the list and the timers; this component only paints
  * and announces, so there is no hidden global toast store.
+ *
+ * Everything is announced politely, including a failure: PBI 029 asks for `status` rather than an
+ * interrupting `alert`, because a toast never blocks the work the reviewer is doing. A caller that
+ * must interrupt can still pass `role="alert"` and `aria-live="assertive"`.
  */
 export default function Toast(props: ToastProps) {
     const [local, rest] = splitProps(props, ['tone', 'onDismiss', 'class', 'children']);
     const tone = () => local.tone ?? 'info';
+    const role = () => rest.role ?? 'status';
 
     return (
         <div
             {...rest}
-            role={rest.role ?? (tone() === 'danger' ? 'alert' : 'status')}
-            aria-live={rest['aria-live'] ?? (tone() === 'danger' ? 'assertive' : 'polite')}
+            role={role()}
+            aria-live={rest['aria-live'] ?? (role() === 'alert' ? 'assertive' : 'polite')}
+            aria-atomic="true"
             class={cx(
                 'pointer-events-auto flex w-full items-start gap-3 rounded-panel border bg-surface-overlay/95',
                 'p-3 shadow-popover backdrop-blur',

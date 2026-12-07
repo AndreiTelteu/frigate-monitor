@@ -4,6 +4,7 @@ import {
     createMemo,
     createResource,
     createSignal,
+    createUniqueId,
     onCleanup,
     onMount,
     Show,
@@ -299,6 +300,9 @@ export function mergeFeedEvents(
 }
 
 export default function Index(props: EventsPageProps) {
+    // Unique per page instance: the results region points at this id for its keyboard hint.
+    const helpId = createUniqueId();
+
     // The Settings page owns this preference; reading it on mount is enough because a change there
     // is followed by a navigation back here.
     const [hoverPreview] = createSignal(readHoverPreview(typeof window === 'undefined' ? null : window.localStorage));
@@ -559,7 +563,7 @@ export default function Index(props: EventsPageProps) {
                         {props.counts.total} matching · {items().length} loaded
                     </p>
                     <Show when={page.loading}>
-                        <span class="text-xs text-fg-subtle" role="status">
+                        <span class="text-xs text-fg-muted" role="status" aria-live="polite">
                             loading more…
                         </span>
                     </Show>
@@ -573,13 +577,14 @@ export default function Index(props: EventsPageProps) {
                                     ? 'flex flex-wrap items-center gap-2 rounded-panel border border-danger/40 bg-danger/8 px-3 py-2'
                                     : 'flex flex-wrap items-center gap-2 rounded-panel border border-line bg-surface/60 px-3 py-2'
                             }
-                            role={status().tone === 'danger' ? 'alert' : 'status'}
+                            role="status"
+                            aria-live="polite"
                         >
                             <Badge tone={status().tone}>{status().title}</Badge>
                             <p class="text-xs text-fg-muted">{status().detail}</p>
                             <Show when={status().moment}>
                                 {(moment) => (
-                                    <p class="ml-auto text-2xs text-fg-subtle">
+                                    <p class="ml-auto text-2xs text-fg-muted">
                                         last success {formatMoment(moment())}
                                     </p>
                                 )}
@@ -629,14 +634,11 @@ export default function Index(props: EventsPageProps) {
                     )}
                 </Show>
 
-                <Show when={props.firstPage} fallback={<SkeletonGrid />}>
+                <Show when={props.firstPage} fallback={<SkeletonGrid label="Loading events…" />}>
                     <Show
                         when={items().length > 0}
                         fallback={
-                            <Show
-                                when={!page.loading}
-                                fallback={<SkeletonGrid />}
-                            >
+                            <Show when={!page.loading} fallback={<SkeletonGrid label="Loading events…" />}>
                                 <EmptyState
                                     title="No events match these filters"
                                     description={
@@ -659,34 +661,40 @@ export default function Index(props: EventsPageProps) {
                             items={items()}
                             hoverPreview={hoverPreview()}
                             thumbnailTick={stream.thumbnailTick()}
+                            describedBy={helpId}
                         />
                     </Show>
                 </Show>
 
-                <p class="text-2xs text-fg-subtle">
+                <p id={helpId} class="text-2xs text-fg-muted">
                     Arrow keys move between cards, Enter opens the event, Tab enters and leaves the
                     grid.
                 </p>
                 <p class="sr-only" role="status" aria-live="polite">
-                    {items().length} events loaded
+                    {items().length} {items().length === 1 ? 'event' : 'events'} loaded
                 </p>
             </section>
         </AppLayout>
     );
 }
 
-function SkeletonGrid() {
+function SkeletonGrid(props: { label: string }) {
     return (
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
-            {Array.from({ length: 6 }, () => (
-                <div class="overflow-hidden rounded-panel border border-line bg-surface">
-                    <Skeleton class="aspect-video w-full rounded-none" />
-                    <div class="space-y-2 p-3">
-                        <Skeleton shape="text" class="w-1/3" />
-                        <Skeleton shape="text" class="w-2/3" />
+        <>
+            <p class="sr-only" role="status" aria-live="polite">
+                {props.label}
+            </p>
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+                {Array.from({ length: 6 }, () => (
+                    <div class="overflow-hidden rounded-panel border border-line bg-surface">
+                        <Skeleton class="aspect-video w-full rounded-none" />
+                        <div class="space-y-2 p-3">
+                            <Skeleton shape="text" class="w-1/3" />
+                            <Skeleton shape="text" class="w-2/3" />
+                        </div>
                     </div>
-                </div>
-            ))}
-        </div>
+                ))}
+            </div>
+        </>
     );
 }

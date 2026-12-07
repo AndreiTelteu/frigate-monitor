@@ -30,7 +30,7 @@ pub async fn show(Params(id): Params<String>) -> laravel::Result<Download> {
         return Err(laravel::abort(404));
     };
 
-    let notes = notes(&id).await?;
+    let notes = notes(&id, None).await?;
     let tags = tags(&id).await?;
     let item = EventItem::from(event);
 

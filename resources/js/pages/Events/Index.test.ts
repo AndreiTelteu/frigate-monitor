@@ -7,7 +7,7 @@
  * event's `end_time`.
  */
 
-import { render, screen, within } from '@solidjs/testing-library';
+import { fireEvent, render, screen, within } from '@solidjs/testing-library';
 import { createComponent } from 'solid-js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -341,5 +341,73 @@ describe('Events/Index with the stream', () => {
         // Once the tab has no events page left, a new mount opens a fresh connection.
         mount({}, factory);
         expect(created).toHaveLength(2);
+    });
+});
+
+describe('Events/Index keyboard and ARIA', () => {
+    it('exposes one described results region with a single tab stop', () => {
+        mount();
+
+        const region = grid();
+        const hintId = region.getAttribute('aria-describedby');
+
+        expect(region.getAttribute('aria-label')).toBe('Event results');
+        expect(hintId).toBeTruthy();
+        expect(document.getElementById(hintId!)?.textContent).toContain(
+            'Arrow keys move between cards',
+        );
+
+        // Roving tabindex: the whole grid is one Tab stop, not one per card.
+        expect(cardLinks().map((link) => link.getAttribute('tabindex'))).toEqual([
+            '0',
+            '-1',
+            '-1',
+        ]);
+    });
+
+    it('gives every card a link role and a name made of its caption', () => {
+        mount();
+
+        // The thumbnail is decorative inside the link, so the camera and the label come from the
+        // caption exactly once — no doubled "car curte" from an alt text.
+        expect(screen.getByRole('link', { name: /^car curte · / })).toBeTruthy();
+        expect(screen.getByRole('link', { name: /^dog curte · / })).toBeTruthy();
+    });
+
+    it('moves the tab stop with the arrow keys, Home and End', () => {
+        mount();
+
+        fireEvent.keyDown(cardFor('e3'), { key: 'ArrowRight' });
+        expect(cardLinks().map((link) => link.getAttribute('tabindex'))).toEqual([
+            '-1',
+            '0',
+            '-1',
+        ]);
+
+        fireEvent.keyDown(cardFor('e2'), { key: 'End' });
+        expect(cardLinks().map((link) => link.getAttribute('tabindex'))).toEqual([
+            '-1',
+            '-1',
+            '0',
+        ]);
+
+        fireEvent.keyDown(cardFor('e1'), { key: 'Home' });
+        expect(cardLinks().map((link) => link.getAttribute('tabindex'))).toEqual([
+            '0',
+            '-1',
+            '-1',
+        ]);
+
+        // Enter needs no handler: the card is a real anchor to the event page.
+        expect(cardFor('e3').getAttribute('href')).toBe('/events/e3');
+    });
+
+    it('announces how many events are loaded, politely', () => {
+        mount();
+
+        const status = screen.getByRole('status');
+
+        expect(status.textContent).toBe('3 events loaded');
+        expect(status.getAttribute('aria-live')).toBe('polite');
     });
 });

@@ -255,6 +255,31 @@ describe('Scrubber', () => {
         expect(video.currentTime).toBe(0);
     });
 
+    it('exposes itself as a horizontal slider with a spoken position', () => {
+        const slider = mount();
+
+        expect(slider.getAttribute('aria-label')).toBe('Recording position');
+        expect(slider.getAttribute('aria-orientation')).toBe('horizontal');
+        expect(slider.getAttribute('aria-valuemin')).toBe('0');
+        expect(slider.getAttribute('aria-valuemax')).toBe('100');
+        expect(slider.getAttribute('aria-valuenow')).toBe('0');
+        expect(slider.getAttribute('aria-valuetext')).toMatch(
+            /^\d{2}:\d{2}:\d{2} of \d{2}:\d{2}:\d{2}$/,
+        );
+        expect(slider.getAttribute('aria-keyshortcuts')).toContain('ArrowLeft');
+        expect(slider.getAttribute('aria-disabled')).toBeNull();
+        expect(slider.getAttribute('tabindex')).toBe('0');
+    });
+
+    it('leaves the tab order when there is nothing to seek', () => {
+        render(() => <Scrubber video={undefined} clips={CLIPS} camera="curte" markers={MARKERS} />);
+
+        const slider = screen.getByRole('slider');
+
+        expect(slider.getAttribute('aria-disabled')).toBe('true');
+        expect(slider.getAttribute('tabindex')).toBe('-1');
+    });
+
     it('prefetches ten seconds either side of the playhead in idle', async () => {
         video.currentTime = 30;
         mount();

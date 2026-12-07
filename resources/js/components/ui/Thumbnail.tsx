@@ -20,7 +20,7 @@ export type ThumbnailProps = {
 };
 
 const BOX = 'relative aspect-video w-full overflow-hidden bg-surface-raised';
-const PLACEHOLDER = 'flex h-full w-full items-center justify-center text-2xs text-fg-subtle';
+const PLACEHOLDER = 'flex h-full w-full items-center justify-center text-2xs text-fg-muted';
 const IMAGE = 'h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]';
 
 /**

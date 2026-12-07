@@ -63,6 +63,7 @@ export default function LiveTile(props: LiveTileProps) {
     const [failures, setFailures] = createSignal(0);
     const [generation, setGeneration] = createSignal(0);
     const [frame, setFrame] = createSignal(0);
+    const [fullscreen, setFullscreen] = createSignal(false);
 
     const name = () => props.camera.friendlyName || props.camera.name;
 
@@ -149,6 +150,37 @@ export default function LiveTile(props: LiveTileProps) {
     // tab or a queued tile stops asking Frigate for frames.
     const fallback = createMemo(() => running() && Boolean(failure() || codecBlock()));
 
+    /**
+     * The tile's state in words. It is part of the group's accessible name, so a screen reader that
+     * lands on a tile hears "Curte camera, connecting" instead of only "Curte camera" — the same
+     * connecting/live/error/queued a sighted reviewer reads off the overlays. Nothing here is a live
+     * region: one per camera would talk over the page, and the page-level summary already announces
+     * the streaming count.
+     */
+    const stateWord = createMemo(() => {
+        if (props.paused) {
+            return 'paused';
+        }
+
+        if (codecBlock() === 'h265') {
+            return 'H.265 unsupported';
+        }
+
+        if (shownFailure()) {
+            return 'error';
+        }
+
+        if (props.queued) {
+            return 'queued';
+        }
+
+        if (!props.active) {
+            return 'not started';
+        }
+
+        return state() === 'playing' ? 'live' : 'connecting';
+    });
+
     let frameTimer: ReturnType<typeof setTimeout> | undefined;
 
     const nextFrame = () => {
@@ -203,6 +235,15 @@ export default function LiveTile(props: LiveTileProps) {
         onCleanup(() => observer.disconnect());
     });
 
+    // The fullscreen button is the keyboard path for what a double click does with a mouse, so the
+    // button has to follow a fullscreen the platform started or ended some other way (Escape).
+    onMount(() => {
+        const syncFullscreen = () => setFullscreen(document.fullscreenElement === tile);
+
+        document.addEventListener('fullscreenchange', syncFullscreen);
+        onCleanup(() => document.removeEventListener('fullscreenchange', syncFullscreen));
+    });
+
     const chooseVariant = (value: string) => {
         stopRetry();
         setFailure(null);
@@ -239,7 +280,7 @@ export default function LiveTile(props: LiveTileProps) {
             ref={tile}
             data-camera={props.camera.name}
             role="group"
-            aria-label={`${name()} live`}
+            aria-label={`${name()} camera, ${stateWord()}`}
             class="group relative aspect-video overflow-hidden rounded-panel border border-line bg-black"
             onDblClick={toggleFullscreen}
         >
@@ -266,7 +307,7 @@ export default function LiveTile(props: LiveTileProps) {
 
             <Show when={!props.paused && codecBlock() === 'h265'}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/85 p-4 text-center">
-                    <div class="max-w-xs space-y-1" role="alert">
+                    <div class="max-w-xs space-y-1" role="status" aria-live="polite">
                         <Badge tone="warning">H.265</Badge>
                         <p class="text-sm font-medium text-fg">This stream is H.265</p>
                         <p class="text-xs text-fg-muted">
@@ -281,10 +322,10 @@ export default function LiveTile(props: LiveTileProps) {
             <Show when={shownFailure()}>
                 {(message) => (
                     <div class="absolute inset-0 grid place-items-center bg-canvas/85 p-4 text-center">
-                        <div class="max-w-xs space-y-1" role="alert">
+                        <div class="max-w-xs space-y-1" role="status" aria-live="polite">
                             <Badge tone="danger">Live unavailable</Badge>
                             <p class="text-xs text-fg-muted">{message()}</p>
-                            <p class="text-2xs text-fg-subtle">
+                            <p class="text-2xs text-fg-muted">
                                 {shouldRetry(failures())
                                     ? `Retrying automatically (attempt ${failures()}).`
                                     : 'Automatic retries stopped.'}
@@ -307,12 +348,16 @@ export default function LiveTile(props: LiveTileProps) {
 
             <Show when={!props.paused && !props.active && !props.queued}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/60 p-4 text-center">
-                    <p class="text-xs text-fg-subtle">Scroll into view to start</p>
+                    <p class="text-xs text-fg-muted">Scroll into view to start</p>
                 </div>
             </Show>
 
             <Show when={running() && !failure() && !codecBlock() && state() === 'connecting'}>
-                <div class="pointer-events-none absolute inset-0 grid place-items-center" role="status">
+                <div
+                    class="pointer-events-none absolute inset-0 grid place-items-center"
+                    role="status"
+                    aria-live="polite"
+                >
                     <span
                         class="size-8 animate-spin rounded-full border-2 border-line-strong border-t-accent"
                         aria-hidden="true"
@@ -327,6 +372,7 @@ export default function LiveTile(props: LiveTileProps) {
                 <Show when={readyMs()}>
                     {(elapsed) => (
                         <Badge tone="success" title="Time from connect to the first frame">
+                            <span class="sr-only">Ready in </span>
                             {formatReadyMs(elapsed())}
                         </Badge>
                     )}
@@ -334,12 +380,16 @@ export default function LiveTile(props: LiveTileProps) {
 
                 <Show when={!readyMs()}>
                     <Badge tone="neutral" title="Low-latency transport">
+                        <span class="sr-only">Latency </span>
                         {props.latencyMode.toUpperCase()}
                     </Badge>
                 </Show>
 
                 <Show when={streamCodecs()?.video.length}>
-                    <Badge tone="neutral">{streamCodecs()?.video.join(' / ').toUpperCase()}</Badge>
+                    <Badge tone="neutral">
+                        <span class="sr-only">Codec </span>
+                        {streamCodecs()?.video.join(' / ').toUpperCase()}
+                    </Badge>
                 </Show>
             </header>
 
@@ -349,7 +399,6 @@ export default function LiveTile(props: LiveTileProps) {
                     variant="ghost"
                     class="text-white"
                     aria-label={props.audio ? `Mute ${name()}` : `Unmute ${name()}`}
-                    aria-pressed={props.audio}
                     onClick={() => props.onAudioChange(!props.audio)}
                 >
                     <span aria-hidden="true">{props.audio ? '🔊' : '🔇'}</span>
@@ -370,6 +419,18 @@ export default function LiveTile(props: LiveTileProps) {
                 </Show>
 
                 <div class="ml-auto flex items-center gap-1">
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        class="text-white"
+                        aria-label={
+                            fullscreen() ? `Exit fullscreen for ${name()}` : `Fullscreen ${name()}`
+                        }
+                        onClick={toggleFullscreen}
+                    >
+                        <span aria-hidden="true">⛶</span>
+                    </Button>
+
                     <a
                         class="rounded-control border border-white/20 px-2 py-1 text-2xs text-white/80 hover:border-white/40 hover:text-white"
                         href={cameraEventsUrl(props.camera.name)}
@@ -385,7 +446,7 @@ export default function LiveTile(props: LiveTileProps) {
                         target="_blank"
                         rel="noreferrer"
                         title="Open the current snapshot full size"
-                        aria-label={`Open the latest snapshot of ${name()}`}
+                        aria-label={`Open the latest snapshot of ${name()} (opens in a new tab)`}
                     >
                         snapshot
                     </a>

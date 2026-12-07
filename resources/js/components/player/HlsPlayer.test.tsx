@@ -181,7 +181,7 @@ describe('HlsPlayer', () => {
         const video = videoElement();
 
         fireEvent.change(screen.getByLabelText('Speed'), { target: { value: '2' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
         await settle();
 
         expect(video.playbackRate).toBe(2);
@@ -218,7 +218,7 @@ describe('HlsPlayer', () => {
 
         expect(video.playbackRate).toBe(4);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
         await settle();
 
         expect(muted()).toBe(false);
@@ -292,7 +292,7 @@ describe('HlsPlayer', () => {
         await vi.advanceTimersByTimeAsync(5_000);
 
         expect(instance.startLoad).toHaveBeenCalledTimes(2);
-        expect(screen.getByRole('alert').textContent).toContain('Recording unavailable');
+        expect(screen.getByRole('status').textContent).toContain('Recording unavailable');
     });
 
     it('recovers a media error once and then surfaces it', async () => {
@@ -305,13 +305,13 @@ describe('HlsPlayer', () => {
         await settle();
 
         expect(instance.recoverMediaError).toHaveBeenCalledTimes(1);
-        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByText('Playback failed')).toBeNull();
 
         fatal(instance, mediaError);
         await settle();
 
         expect(instance.recoverMediaError).toHaveBeenCalledTimes(1);
-        expect(screen.getByRole('alert').textContent).toContain('Playback failed');
+        expect(screen.getByRole('status').textContent).toContain('Playback failed');
     });
 
     it('does not retry an incompatible codec error and offers a working reload', async () => {
@@ -327,14 +327,14 @@ describe('HlsPlayer', () => {
 
         expect(first.recoverMediaError).not.toHaveBeenCalled();
         expect(first.startLoad).not.toHaveBeenCalled();
-        expect(screen.getByRole('alert').textContent).toContain('Unsupported video codec');
+        expect(screen.getByRole('status').textContent).toContain('Unsupported video codec');
 
         fireEvent.click(screen.getByRole('button', { name: 'Reload player' }));
         await settle();
 
         expect(first.destroy).toHaveBeenCalledTimes(1);
         expect(instances()).toHaveLength(2);
-        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByText('Unsupported video codec')).toBeNull();
     });
 
     it('uses native HLS when hls.js is not supported, never a progressive clip', async () => {
@@ -368,7 +368,7 @@ describe('HlsPlayer', () => {
         const instance = instances()[0];
 
         expect(video.getAttribute('poster')).toBe('/frigate/api/events/1/snapshot.jpg');
-        expect(screen.getByRole('status')).toBeTruthy();
+        expect(screen.getByRole('status').textContent).toContain('Loading recording');
 
         instance.emit(MANIFEST_PARSED, { type: '', details: '' });
         await settle();
@@ -378,6 +378,66 @@ describe('HlsPlayer', () => {
         fireEvent(video, new Event('loadeddata'));
         await settle();
 
-        expect(screen.queryByRole('status')).toBeNull();
+        expect(document.querySelector('[data-player-loading]')).toBeNull();
+        expect(screen.getByRole('status').textContent).toBe('Paused');
+    });
+
+    it('names its controls and the shortcuts the surface accepts', () => {
+        render(() => <HlsPlayer src="https://nvr.test/one.m3u8" />);
+
+        const surface = document.querySelector('[data-player-surface]') as HTMLElement;
+
+        expect(surface.getAttribute('role')).toBe('group');
+        expect(surface.getAttribute('aria-label')).toBe('Recording player');
+        expect(surface.getAttribute('tabindex')).toBe('0');
+        expect(surface.getAttribute('aria-keyshortcuts')).toContain('Space');
+        expect(surface.getAttribute('aria-keyshortcuts')).toContain('Shift+ArrowLeft');
+
+        // Icon-only controls carry the action, not a glyph; the mute label flips with the state.
+        expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Fullscreen' })).toBeTruthy();
+        expect(screen.getByLabelText('Speed')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+
+        expect(screen.getByRole('button', { name: 'Mute' })).toBeTruthy();
+    });
+
+    it('announces play, pause and the playback speed politely', async () => {
+        const [rate, setRate] = createSignal(1);
+
+        render(
+            () => (
+                <HlsPlayer
+                    src="https://nvr.test/one.m3u8"
+                    rate={rate()}
+                    onRateChange={setRate}
+                />
+            ),
+        );
+
+        const video = videoElement();
+
+        expect(screen.getByRole('status').textContent).toContain('Loading recording');
+
+        fireEvent(video, new Event('loadeddata'));
+        await settle();
+
+        expect(screen.getByRole('status').textContent).toBe('Paused');
+
+        fireEvent(video, new Event('playing'));
+        await settle();
+
+        expect(screen.getByRole('status').textContent).toBe('Playing at 1× speed');
+
+        setRate(2);
+        await settle();
+
+        expect(screen.getByRole('status').textContent).toBe('Playing at 2× speed');
+
+        fireEvent(video, new Event('pause'));
+        await settle();
+
+        expect(screen.getByRole('status').textContent).toBe('Paused');
     });
 });

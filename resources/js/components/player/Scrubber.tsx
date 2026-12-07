@@ -65,6 +65,9 @@ export default function Scrubber(props: ScrubberProps) {
         return Math.min(100, Math.max(0, (position() / total) * 100));
     });
 
+    /** A slider with nothing behind it must not pretend to be one: it leaves the tab order. */
+    const usable = () => Boolean(props.video) && duration() > 0;
+
     let track!: HTMLDivElement;
     let debounce: ReturnType<typeof setTimeout> | undefined;
     let frame = 0;
@@ -222,7 +225,7 @@ export default function Scrubber(props: ScrubberProps) {
                                     <Show
                                         when={preview()}
                                         fallback={
-                                            <div class="grid size-full place-items-center text-2xs text-fg-subtle">
+                                            <div class="grid size-full place-items-center text-2xs text-fg-muted">
                                                 …
                                             </div>
                                         }
@@ -245,11 +248,11 @@ export default function Scrubber(props: ScrubberProps) {
                                         )}
                                     </Show>
                                 </div>
-                                <p class="mt-1 text-center font-mono text-2xs whitespace-nowrap text-fg">
+                                <p class="mt-1 rounded-control bg-canvas/85 px-1 text-center font-mono text-2xs whitespace-nowrap text-fg">
                                     {formatClock(wall())}
                                     <Show when={boundaryLabel(wall(), props.markers)}>
                                         {(delta) => (
-                                            <span class="ml-1 text-fg-subtle">{delta()}</span>
+                                            <span class="ml-1 text-fg-muted">{delta()}</span>
                                         )}
                                     </Show>
                                 </p>
@@ -263,13 +266,16 @@ export default function Scrubber(props: ScrubberProps) {
                 ref={track}
                 role="slider"
                 aria-label="Recording position"
+                aria-orientation="horizontal"
                 aria-valuemin={0}
                 aria-valuemax={Math.round(duration())}
                 aria-valuenow={Math.round(position())}
                 aria-valuetext={`${formatClock(wallTime(position() * 1000, props.clips))} of ${formatClock(
                     wallTime(duration() * 1000, props.clips),
                 )}`}
-                tabindex="0"
+                aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight PageUp PageDown Home End"
+                aria-disabled={usable() ? undefined : 'true'}
+                tabindex={usable() ? 0 : -1}
                 class="relative h-6 cursor-pointer touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                 onPointerDown={(event) => {
                     if (event.pointerType === 'mouse' && event.button !== 0) {
