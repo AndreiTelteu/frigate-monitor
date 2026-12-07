@@ -49,6 +49,9 @@ APP_ENV=production
 APP_KEY=${app_key}
 APP_DEBUG=false
 APP_URL=http://${APP_URL_HOST:-localhost}:${HTTP_PORT}
+# Hosturi suplimentare acceptate in productie, separate prin virgula. Lista le inlocuieste
+# pe cele implicite, deci include si hostul din APP_URL: nvr,nvr.lan,monitor.exemplu.ro
+TRUSTED_HOSTS=${TRUSTED_HOSTS:-}
 SERVER_HOST=0.0.0.0
 SERVER_PORT=8080
 LOG_CHANNEL=stderr
@@ -83,11 +86,44 @@ EOF
     echo "bootstrap: .env scris (0600)"
 fi
 
-# ── 2–3. build + up ────────────────────────────────────────────────────────────────────
+# ── 2. data first, so the worker never meets an empty schema ───────────────────────────
 echo "bootstrap: construiesc imaginea (poate dura câteva minute)"
 compose build app
 
-echo "bootstrap: pornesc stack-ul"
+echo "bootstrap: pornesc baza și cache-ul"
+compose up -d postgres redis
+
+echo -n "bootstrap: aștept baza "
+db_ready=0
+for _ in $(seq 1 40); do
+    if compose exec -T postgres pg_isready -U frigate_monitor -d frigate_monitor >/dev/null 2>&1; then
+        db_ready=1
+        break
+    fi
+    echo -n "."
+    sleep 2
+done
+echo
+
+if [ "$db_ready" -ne 1 ]; then
+    echo "bootstrap: baza nu a pornit" >&2
+    compose logs --tail 30 postgres >&2
+    exit 1
+fi
+
+echo "bootstrap: rulez migrările"
+compose run --rm --no-deps app ./frigate-monitor migrate --force
+
+users="$(compose exec -T postgres psql -U frigate_monitor -d frigate_monitor -tAc 'select count(*) from users' | tr -d '[:space:]')"
+if [ "$users" = "0" ]; then
+    echo "bootstrap: creez primul cont din ADMIN_*"
+    compose run --rm --no-deps app ./frigate-monitor db:seed --force
+else
+    echo "bootstrap: există deja $users cont(uri), nu rulez seeder-ul"
+fi
+
+# ── 3. aplicația, după ce schema există ────────────────────────────────────────────────
+echo "bootstrap: pornesc aplicația"
 compose up -d
 
 # ── 4. sănătate ────────────────────────────────────────────────────────────────────────
@@ -107,19 +143,6 @@ if [ "$healthy" -ne 1 ]; then
     echo "bootstrap: aplicația nu a răspuns pe :${HTTP_PORT}/up; logurile:" >&2
     compose logs --tail 40 app >&2
     exit 1
-fi
-
-# ── 5. migrări ─────────────────────────────────────────────────────────────────────────
-echo "bootstrap: rulez migrările"
-compose run --rm --no-deps app ./frigate-monitor migrate --force
-
-# ── 6. primul cont ─────────────────────────────────────────────────────────────────────
-users="$(compose exec -T postgres psql -U frigate_monitor -d frigate_monitor -tAc 'select count(*) from users' | tr -d '[:space:]')"
-if [ "$users" = "0" ]; then
-    echo "bootstrap: creez primul cont din ADMIN_*"
-    compose run --rm --no-deps app ./frigate-monitor db:seed --force
-else
-    echo "bootstrap: există deja $users cont(uri), nu rulez seeder-ul"
 fi
 
 echo

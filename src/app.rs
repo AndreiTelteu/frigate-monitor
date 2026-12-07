@@ -26,6 +26,25 @@ pub fn configure() -> ApplicationBuilder {
             // client forwards, so it is global: the JSON feed and the page routes both need it.
             middleware.append(request_metrics);
 
+            // In production the framework answers only the host in `APP_URL` and its subdomains,
+            // which is a real protection against forged `Host` headers: it is what keeps generated
+            // URLs from pointing somewhere else. A reverse proxy that publishes a different name
+            // (a tunnel, a second interface) would get a 400, so the extra names are configuration,
+            // not code. `TRUSTED_HOSTS` is a comma-separated list, and it replaces the default, so
+            // the `APP_URL` host has to be in it too.
+            if let Ok(hosts) = std::env::var("TRUSTED_HOSTS") {
+                let hosts: Vec<String> = hosts
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|host| !host.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+
+                if !hosts.is_empty() {
+                    middleware.trust_hosts(hosts);
+                }
+            }
+
             // nginx forwards the JWT byte for byte to Frigate, so this one cookie stays plaintext;
             // every other cookie remains encrypted.
             middleware.replace(laravel::cookie::EncryptCookies::except(["frigate_token"]));
