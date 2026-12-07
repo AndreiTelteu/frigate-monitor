@@ -1,0 +1,13 @@
+{
+  "id": "014",
+  "criteriaSatisfied": true,
+  "result": "src/player implements the seek maths (manifest_time/wall_time with zero-duration clips skipped and lead-in included), HLS playlist parsing, timeline derivation from recording segments plus the manifest's #EXTINF durations, and a 10s cache. GET /api/events/:id/playback and GET /api/timeline return a stable shape with source segments|coverage, so the player never branches on NVR version, and hlsUrl is built server-side under /frigate/vod/. Windows split at 2h and below the 1080-clip limit before the manifest is requested; markers come from the local events table. A TypeScript mirror is tested with vitest on the same fixtures. A capability probe keeps the coverage path for 0.19+ builds.",
+  "limitations": "Coverage does not exist on 0.18.4 (404, absent from OpenAPI), so timelines are derived; the coverage branch is covered by wiremock only. The PBI's cross-check against /api/vod JSON is impossible because that route answers 400, so the HLS playlist is the duration reference. The pinned main/sub route 404s on this build, so the pinned preference is a probe with fallback proven only by wiremock. No real recording gap exists in the retained history (~4 days scanned), so gap behaviour is tested synthetically. /api/recordings/unavailable answers 500, so unavailable spans are derived from segment discontinuities. A shared cache requires CACHE_STORE=redis; the default stays memory so the app works without Redis, and only the degradation path was verified live.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"]
+  ]
+}

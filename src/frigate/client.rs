@@ -10,10 +10,13 @@
 //! absent from the live 0.18.4 build (`cogealac.nvr`, verified: HTTP 404 and not listed in
 //! `/api/openapi.json`). Rather than fail the whole page, [`FrigateClient::coverage`]
 //! probes the endpoint once, remembers the answer in [`FrigateClient::supports_coverage`]
-//! and returns `Ok(None)` for "this build does not expose coverage". Deriving coverage from
-//! `/{camera}/recordings` + `/recordings/unavailable` is PBI 014's decision, not this
-//! client's; the general 15 s timeout applies to the coverage probe because no live
-//! response exists to calibrate a longer read timeout against.
+//! and returns `Ok(None)` for "this build does not expose coverage". The player derives the
+//! same timeline from `/{camera}/recordings` plus the HLS playlist's `#EXTINF` durations
+//! (see `crate::player`); this client only reports the capability and fetches the pieces.
+//!
+//! Pinned VOD ranges (`/vod/{camera}/main/start/...`) are probed the same way: 0.18.4 answers
+//! 404 there too, so [`FrigateClient::vod_playlist_pinned`] returns `Ok(None)` and the caller
+//! falls back to the unpinned route without re-probing on every request.
 
 use std::fmt;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -26,7 +29,8 @@ use serde::de::DeserializeOwned;
 
 use crate::frigate::error::Error;
 use crate::frigate::models::{
-    Coverage, Event, EventContext, EventList, FrigateConfig, Go2rtcStream, TimeRange, Version, VodMapping,
+    Coverage, Event, EventContext, EventList, FrigateConfig, Go2rtcStream, RecordingSegment, TimeRange, Version,
+    VodMapping,
 };
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -41,6 +45,10 @@ const EVENTS_MAX_LIMIT: u32 = 1_000;
 const COVERAGE_SUPPORT_UNKNOWN: u8 = 0;
 const COVERAGE_SUPPORT_YES: u8 = 1;
 const COVERAGE_SUPPORT_NO: u8 = 2;
+
+const PINNED_VOD_SUPPORT_UNKNOWN: u8 = 0;
+const PINNED_VOD_SUPPORT_YES: u8 = 1;
+const PINNED_VOD_SUPPORT_NO: u8 = 2;
 
 /// Sorting accepted by `GET /api/events`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,6 +323,7 @@ pub struct FrigateClient {
     max_retries: u32,
     retry_base_delay: Duration,
     coverage_support: Arc<AtomicU8>,
+    pinned_vod_support: Arc<AtomicU8>,
 }
 
 impl fmt::Debug for FrigateClient {
@@ -349,6 +358,7 @@ impl FrigateClient {
             max_retries: config.max_retries,
             retry_base_delay: config.retry_base_delay,
             coverage_support: Arc::new(AtomicU8::new(COVERAGE_SUPPORT_UNKNOWN)),
+            pinned_vod_support: Arc::new(AtomicU8::new(PINNED_VOD_SUPPORT_UNKNOWN)),
         })
     }
 
@@ -518,6 +528,64 @@ impl FrigateClient {
         self.get_json(&path, &[]).await
     }
 
+    /// `GET /api/{camera}/recordings?after=&before=` — recording segments overlapping the window.
+    ///
+    /// The list is the only reliable timeline source on 0.18.4. Segments overlap by a few hundred
+    /// milliseconds at file boundaries and may include one segment that starts after `before`, so
+    /// callers must filter on `start_time < before && end_time > after`.
+    pub async fn recordings(&self, camera: &str, after: f64, before: f64) -> Result<Vec<RecordingSegment>, Error> {
+        let camera = path_segment(camera, "camera")?;
+        validate_window(Some(after), Some(before), "after", "before")?;
+
+        let query = vec![("after", number_param(after)), ("before", number_param(before))];
+
+        self.get_json(&format!("/api/{camera}/recordings"), &query).await
+    }
+
+    /// `GET /vod/...` — an HLS master or media playlist as text.
+    ///
+    /// Playlists live at the root `/vod/`, never under `/api/vod/`. The path is fetched from the
+    /// configured Frigate base URL; handlers expose the `/frigate/vod/...` proxy path instead.
+    pub async fn vod_playlist(&self, path: &str) -> Result<String, Error> {
+        let path = vod_path(path)?;
+        let url = self.url(path);
+        let response = self.execute(|| self.http.get(&url)).await?;
+
+        response.text().await.map_err(decode_transport_error)
+    }
+
+    /// `GET /vod/...` for a pinned stream route, probing the capability once.
+    ///
+    /// 0.18.4 answers 404 for `/vod/{camera}/main/start/...` even though the documented route
+    /// exists (verified against the live build). `Ok(None)` means "this build does not serve it";
+    /// later calls skip the probe. Any other error still surfaces.
+    pub async fn vod_playlist_pinned(&self, path: &str) -> Result<Option<String>, Error> {
+        if self.supports_pinned_vod() == Some(false) {
+            return Ok(None);
+        }
+
+        match self.vod_playlist(path).await {
+            Ok(playlist) => {
+                self.pinned_vod_support.store(PINNED_VOD_SUPPORT_YES, Ordering::Relaxed);
+                Ok(Some(playlist))
+            }
+            Err(Error::NotFound) => {
+                self.pinned_vod_support.store(PINNED_VOD_SUPPORT_NO, Ordering::Relaxed);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// `Some(true)`/`Some(false)` after a pinned-VOD probe, `None` before the first call.
+    pub fn supports_pinned_vod(&self) -> Option<bool> {
+        match self.pinned_vod_support.load(Ordering::Relaxed) {
+            PINNED_VOD_SUPPORT_YES => Some(true),
+            PINNED_VOD_SUPPORT_NO => Some(false),
+            _ => None,
+        }
+    }
+
     /// `GET /api/config` — cameras, zones, labels and everything else.
     pub async fn config(&self) -> Result<FrigateConfig, Error> {
         self.get_json("/api/config", &[]).await
@@ -639,6 +707,23 @@ fn normalise_base_url(raw: &str) -> Result<String, Error> {
     }
 
     Ok(trimmed.to_owned())
+}
+
+/// Accepts only root `/vod/` paths, so a caller cannot turn the playlist fetch into an
+/// arbitrary upstream request.
+fn vod_path(path: &str) -> Result<&str, Error> {
+    let valid = path.starts_with("/vod/")
+        && !path.contains("..")
+        && !path.contains(' ')
+        && path.chars().all(|character| !character.is_control());
+
+    if !valid {
+        return Err(Error::Invalid(format!(
+            "vod path must start with /vod/ and contain no traversal, got {path:?}"
+        )));
+    }
+
+    Ok(path)
 }
 
 fn env_non_empty(name: &str) -> Option<String> {

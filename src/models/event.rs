@@ -1,6 +1,7 @@
 use laravel::db::{self, col, values};
 use laravel::model::model;
 use laravel::time::Timestamp;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::frigate::Event as FrigateEvent;
@@ -190,6 +191,30 @@ pub async fn feed(filters: &Filters, server_id: Option<u64>) -> laravel::Result<
 /// The page query with the filters applied and the sort order in place, without limit or offset.
 pub fn feed_query(filters: &Filters, server_id: u64) -> db::Builder<Event> {
     ordered(filtered(Event::query(), server_id, filters), filters.sort)
+}
+
+/// The row shape of a timeline marker: the local event projection the scrubber draws.
+#[derive(Debug, Clone, PartialEq, Serialize, db::FromRow)]
+pub struct Marker {
+    pub id: String,
+    pub start_time: f64,
+    pub end_time: Option<f64>,
+    pub label: String,
+}
+
+/// Events overlapping the interval, for the timeline scrubber. Markers are read from the local
+/// read model, never from Frigate, so a slow or unreachable NVR only affects the video itself.
+pub async fn markers(camera: &str, from: f64, to: f64) -> laravel::Result<Vec<Marker>> {
+    db::table("events")
+        .select((col("id"), col("start_time"), col("end_time"), col("label")))
+        .filter(col("camera").eq(camera))
+        .filter(col("start_time").lt(to))
+        .filter(db::any([col("end_time").gt(from), col("end_time").is_null()]))
+        .order_by(col("start_time").asc())
+        .order_by(col("id").asc())
+        .limit(5_000)
+        .get()
+        .await
 }
 
 /// Insert new events and refresh the ones that already exist, in one

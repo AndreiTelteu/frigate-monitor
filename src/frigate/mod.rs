@@ -11,8 +11,8 @@
 //! live 0.18.4 build answers 404 (and omits the route from `/api/openapi.json`).
 //! [`FrigateClient::coverage`] therefore probes once and returns `Ok(None)` for an
 //! unsupported build, recording the answer in [`FrigateClient::supports_coverage`].
-//! Deriving coverage from `/{camera}/recordings` plus `/recordings/unavailable` is PBI
-//! 014's job; this module only reports the capability.
+//! `crate::player` derives the same timeline from `/{camera}/recordings` plus the HLS
+//! playlist durations; this module only reports the capability and fetches the pieces.
 
 mod client;
 mod error;
@@ -22,5 +22,6 @@ pub use client::{ClientConfig, EventQuery, EventSort, FrigateClient, shared, vod
 pub use error::Error;
 pub use models::{
     CameraConfig, CameraObjects, Coverage, CoverageSpan, CoverageStream, Event, EventContext, EventData, EventList,
-    FrigateConfig, Go2rtcProducer, Go2rtcStream, TimeRange, TimelineClip, Version, VodClip, VodMapping, VodSequence,
+    FrigateConfig, Go2rtcProducer, Go2rtcStream, RecordingSegment, TimeRange, TimelineClip, Version, VodClip,
+    VodMapping, VodSequence,
 };

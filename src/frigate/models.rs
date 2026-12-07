@@ -283,6 +283,26 @@ impl TimelineClip {
     }
 }
 
+/// One recording segment from `GET /api/{camera}/recordings?after=&before=`.
+///
+/// This is the reliable timeline source on 0.18.4: the documented coverage route is absent
+/// (see the fixture README) and `/api/recordings/unavailable` answers 500. `duration` is the
+/// segment's media length in seconds, not the playlist clip length.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordingSegment {
+    pub id: String,
+    pub start_time: f64,
+    pub end_time: f64,
+    #[serde(default)]
+    pub duration: f64,
+    #[serde(default)]
+    pub motion: f64,
+    #[serde(default)]
+    pub objects: f64,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
 /// `/api/{camera}/recordings/coverage?timelines=true` payload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Coverage {

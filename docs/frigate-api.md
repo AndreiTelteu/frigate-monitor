@@ -144,7 +144,7 @@ JSON, imagini, thumbnails și mapping-ul VOD stau sub `/api`. **Playlist-urile �
 | GIF preview | `GET /events/{id}/preview.gif` |
 | HLS eveniment | `GET /vod/event/{id}/master.m3u8?padding=5` |
 | HLS interval | `GET /vod/{camera}/start/{s}/end/{e}/master.m3u8?force_discontinuity=false` |
-| HLS interval, stream fixat | `GET /vod/{camera}/{main\|sub}/start/{s}/end/{e}/master.m3u8` |
+| HLS interval, stream fixat | `GET /vod/{camera}/{main\|sub}/start/{s}/end/{e}/master.m3u8` — **404 pe 0.18.4**, se probează și se revine la ruta nefixată (măsurat 2026-12-07) |
 | HLS interval cu discontinuitate forțată | `GET /vod/clip/{camera}/start/{s}/end/{e}/master.m3u8` |
 | MP4 interval (progresiv) | `GET /{camera}/start/{s}/end/{e}/clip.mp4` |
 | Preview MP4 (low-res) | `GET /{camera}/start/{s}/end/{e}/preview.mp4` |
@@ -167,7 +167,13 @@ Note:
 
 ## 4. Înregistrări & coverage (cheia pentru seek)
 
-### 4.1 `GET /api/{camera}/recordings/coverage?after=<s>&before=<e>&timelines=true` ⚠️
+### 4.1 `GET /api/{camera}/recordings/coverage?after=<s>&before=<e>&timelines=true` — **absentă pe 0.18.4** ❌
+
+> **Măsurat 2026-12-07** pe `0.18.4-e078001` (`http://cogealac.nvr:5000`): ruta întoarce
+> **404** și **nu apare** în `/api/openapi.json`. Documentația 0.18 o descrie, build-ul nu o are.
+> Nu se tratează ca dependență: se probează o dată, iar dacă lipsește se derivează (mai jos).
+
+Forma documentată (utilă doar pe un build care o expune — 0.19+):
 
 ```json
 {
@@ -190,7 +196,27 @@ Note:
 
 - `spans` = acoperire continuă, cu ce stream există (`main`, `sub`, ambele).
 - `timelines.auto` = **realizarea exactă** a manifestului `/vod/...` (aceleași tăieturi pe keyframe). `duration` e în **milisecunde** și include lead-in-ul de keyframe; un clip sărit are `duration: 0`.
-- `codecs_compatible=false` (mai multe codecuri video în interval) → manifestul devine `discontinuity`. Nu e singurul caz: și un amestec de stream-uri (`main`/`sub`) sau de parametri audio produce același lucru. Pentru stabilitate, preferă `timelines.main` + ruta pinned când `spans` arată acoperire `main`.
+- `codecs_compatible=false` (mai multe codecuri video în interval) → manifestul devine `discontinuity`.
+
+#### Derivarea suportată pe 0.18.4 (segmente + duratele playlistului)
+
+```text
+GET /api/{camera}/recordings?after=<s>&before=<e>   → segmente (start_time, end_time, duration)
+GET /vod/{camera}/start/<s>/end/<e>/index-v1.m3u8   → duratele reale (#EXTINF, secunde)
+```
+
+Cele două liste descriu aceleași fișiere: nginx-vod concatenează **fișiere întregi** de
+înregistrare, iar un segment HLS poate înghiți primul fișier parțial plus următorul fișier
+întreg. Derivarea aliniază de la lista de fișiere: `segments.len() - extinf.len()` fișiere intră
+în primul segment HLS; duratele lor (din API, rotunjite la ms) se scad din primul `#EXTINF`, iar
+restul se mapează 1:1. Rezultatul are `Σ clip.duration == Σ #EXTINF` exact și fiecare clip
+începe la keyframe-ul de fișier, deci `leadIn ≈ 0` pentru timeline-urile derivate.
+
+- API-ul răspunde cu `"source": "segments"` (sau `"coverage"` pe un build care are ruta), deci
+  playerul nu ramifică după versiune.
+- `GET /vod/curte/start/1796379480/end/1796379660/index-v1.m3u8` are 18 `#EXTINF` și
+  `GET /api/curte/recordings?after=1796379480&before=1796379660` are 19 segmente:
+  `#EXTINF[0] = 11.987 s = 1.665 s (coada primului fișier) + 10.322 s (al doilea fișier)`.
 
 Mapare (fără drift):
 
@@ -236,17 +262,32 @@ Per zi și oră: `motion`, `objects`, `duration` (secunde), `events`, `sub_only`
 
 Varianta fără cameră, `GET /api/recordings/summary?timezone=...`, întoarce doar `{ "2026-12-04": true, ... }` — suficient pentru calendarul de zile cu înregistrări.
 
-### 4.3 `GET /api/recordings/unavailable?after=&before=&scale=&cameras=`
+### 4.3 `GET /api/recordings/unavailable?after=&before=&scale=&cameras=` — **500 pe 0.18.4** ❌
 
-Listă de gap-uri `{ start_time, end_time }` (întregi, aliniați la `scale` în secunde) — pentru hașurarea zonelor fără înregistrare. `scale` e în **secunde**.
+> **Măsurat 2026-12-07**: `GET /api/recordings/unavailable?cameras=curte` întoarce **500**.
+> Gap-urile nu pot veni de aici.
+
+Pe build-ul curent, gap-urile se derivează din discontinuitățile dintre segmentele consecutive
+ale aceleiași camere: dacă `next.start_time - prev.end_time > 2 s`, intervalul e raportat ca
+`unavailable`; capetele ferestrei cerute care nu sunt acoperite se adaugă la fel. Suprapunerile
+de 0,3–1 s dintre fișiere sunt normale și nu produc gap-uri.
+
+Forma documentată (build-uri care o expun): listă de gap-uri `{ start_time, end_time }`,
+aliniați la `scale` în secunde.
 
 ### 4.4 `GET /api/{camera}/recordings?after=&before=`
 
-Segmente `main` brute (`id`, `start_time`, `end_time`, `segment_size`, `motion`, `objects`, `duration`). Fără `stream_type` în răspuns și doar `main` — folosit rar; `coverage` e mai bun.
+Segmente `main` brute (`id`, `start_time`, `end_time`, `segment_size`, `motion`, `objects`, `duration`) — **singura sursă de timeline care merge pe 0.18.4** (vezi §4.1). Fără `stream_type` în răspuns. `duration` e durata media a fișierului, în secunde; segmentele se pot suprapune cu ~0,3 s la graniță și pot include un segment care începe după `before`, deci se filtrează explicit pe `start_time < before && end_time > after`.
 
-### 4.5 Mapping-ul VOD (JSON) — sursa exactă a timpului playlistului
+### 4.5 Mapping-ul VOD (JSON) — **400 pe 0.18.4** ❌
 
-`GET /api/vod/{camera}/start/{s}/end/{e}` (fără `/master.m3u8`) întoarce mapping-ul nginx-vod:
+> **Măsurat 2026-12-07**: `GET /api/vod/event/{id}` și
+> `GET /api/vod/{camera}/start/{s}/end/{e}` întorc **400** de la nginx-vod, cu sau fără
+> `Accept: application/json` și cu sau fără parametrii `start`/`end`. Nu e utilizabil.
+
+Mapping-ul rămâne documentat pentru build-uri viitoare; sursa de durate folosită acum este
+`#EXTINF` din playlistul HLS real (`/vod/.../index-v1.m3u8`), care e produs de același
+`plan_clip`:
 
 ```json
 {
@@ -262,8 +303,9 @@ Segmente `main` brute (`id`, `start_time`, `end_time`, `segment_size`, `motion`,
 ```
 
 - `durations[i]` = câte ms de media servește clipul `i` — **inclusiv lead-in-ul de keyframe**; `Σ durations` = durata playlistului.
-- produs de același `plan_clip` ca `timelines.auto` din `coverage`, deci cele două trebuie să coincidă (verificare încrucișată în teste).
-- `discontinuity: true` + `initialClipIndex: 1` apar când intervalul amestecă codecuri/stream-uri → `EXT-X-MAP` per clip. Preferă ruta pinned `/vod/{camera}/main/...` ca să eviți asta.
+- Produs de același `plan_clip` ca `timelines.auto` din `coverage` și ca `#EXTINF`-urile playlistului, deci cele trei trebuie să coincidă. Pe 0.18.4 se compară `#EXTINF` cu segmentele, fiindcă mapping-ul JSON nu răspunde.
+- `discontinuity: true` + `initialClipIndex: 1` apar când intervalul amestecă codecuri/stream-uri → `EXT-X-MAP` per clip.
+- Ruta pinned `/vod/{camera}/{main|sub}/start/...` întoarce **404** pe 0.18.4 (măsurat 2026-12-07); clientul o probează o dată și revine la `/vod/{camera}/start/...`.
 - limită hard: **1080 clips** per manifest (`NGINX_VOD_MAX_CLIPS`). Cu segmente de 10 s ≈ 3 h; cererile mai lungi eșuează. De aceea playerul cere ferestre de 1–2 h.
 
 ---
@@ -400,16 +442,17 @@ curl -s -o latest.webp "http://frigate:5000/api/front/latest.webp?height=720"
 
 Țintă unică: **0.18**. Coloanele pentru versiuni vechi au fost eliminate intenționat — nu construim fallback-uri pentru ele.
 
-| Capabilitate | Endpoint | În 0.18 | Folosit în |
+| Capabilitate | Endpoint | În 0.18.4 | Folosit în |
 |---|---|---|---|
 | Liste de filtre | `/events?cameras=&labels=&zones=` (plural) | ✔ | filtre |
 | Thumbnail în listă | — (nu există) | ✖ | folosim endpoint dedicat |
 | Thumbnail | `/events/{id}/thumbnail.webp` | ✔ | grid, markeri |
 | VOD pe interval | `/vod/{camera}/start/{s}/end/{e}/master.m3u8` | ✔ | player |
-| VOD pinned per stream | `/vod/{camera}/{main\|sub}/start/.../end/...` | ✔ | selector HD/SD |
+| VOD pinned per stream | `/vod/{camera}/{main\|sub}/start/.../end/...` | ✖ (404, măsurat 2026-12-07) | fallback pe ruta nefixată |
 | VOD pe eveniment | `/vod/event/{id}/master.m3u8?padding=5` | ✔ | detaliu |
-| Coverage + timeline real | `/{camera}/recordings/coverage?timelines=true` | ✔ | seek exact |
-| Camere fără înregistrare | `/recordings/unavailable` | ✔ | gap-uri |
+| Coverage + timeline real | `/{camera}/recordings/coverage?timelines=true` | ✖ (404, absent din OpenAPI) | se derivează din segmente + `#EXTINF` |
+| Duratele playlistului | `/vod/{camera}/start/.../end/.../index-v1.m3u8` (`#EXTINF`) | ✔ | seek exact |
+| Camere fără înregistrare | `/recordings/unavailable` | ✖ (500, măsurat 2026-12-07) | gap-uri din discontinuități de segmente |
 | Preview cache | `/preview/{file}/thumbnail.{jpg\|webp}` | ✔ | scrubber |
 | Stream-uri go2rtc | `/api/go2rtc/streams[/{name}]` | ✔ | live |
 | MSE | `/live/mse/api/ws?src={camera}` | ✔ | live (implicit) |
@@ -424,7 +467,7 @@ Ce **nu** există și trebuie compensat în aplicație:
 - noțiunea de „evenimente apropiate" → merge de intervale în client/server;
 - progres de sync → stare locală + SSE.
 
-Dacă `GET /api/version` nu începe cu `0.18`, aplicația afișează un banner de incompatibilitate și dezactivează funcțiile care depind de `coverage/timelines` (seek exact, timeline).
+Dacă `GET /api/version` nu începe cu `0.18`, aplicația afișează un banner de incompatibilitate. Funcțiile de seek și timeline **nu** depind de `coverage/timelines`: pe 0.18.4 se derivează din segmente + `#EXTINF` (§4.1), iar pe un build care expune coverage se folosește coverage-ul; răspunsul are `source` ca să spună care e sursa.
 
 ---
 

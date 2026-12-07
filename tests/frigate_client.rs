@@ -485,6 +485,78 @@ async fn path_segments_cannot_escape_the_api_namespace() {
         client.vod_mapping("curte", 2.0, 1.0).await,
         Err(Error::Invalid(_))
     ));
+    assert!(matches!(
+        client.vod_playlist("/api/config").await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        client.vod_playlist("/vod/../api/config").await,
+        Err(Error::Invalid(_))
+    ));
+}
+
+const RECORDINGS: &str = include_str!("fixtures/frigate/recordings-1796379480-1796379660.json");
+const RANGE_MASTER: &str = include_str!("fixtures/frigate/vod-range-1796379480-1796379660-master.m3u8");
+
+#[tokio::test]
+async fn recordings_and_playlists_are_plain_typed_get_requests() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/curte/recordings"))
+        .and(query_param("after", "1796379480"))
+        .and(query_param("before", "1796379660"))
+        .respond_with(json_response(RECORDINGS))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/vod/curte/start/1796379480/end/1796379660/master.m3u8"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(RANGE_MASTER.as_bytes().to_vec(), "application/vnd.apple.mpegurl"),
+        )
+        .mount(&server)
+        .await;
+
+    let client = client(&server);
+    let segments = client
+        .recordings("curte", 1_796_379_480.0, 1_796_379_660.0)
+        .await
+        .unwrap();
+
+    assert_eq!(segments.len(), 19);
+    assert_eq!(segments[0].start_time, 1_796_379_471.0);
+    assert!((segments[0].duration - 10.122333).abs() < 1e-6);
+
+    let master = client
+        .vod_playlist("/vod/curte/start/1796379480/end/1796379660/master.m3u8")
+        .await
+        .unwrap();
+
+    assert!(master.starts_with("#EXTM3U"));
+    assert!(master.contains("index-v1.m3u8"));
+}
+
+#[tokio::test]
+async fn a_missing_pinned_route_is_remembered_so_it_is_probed_once() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/vod/curte/main/start/1/end/2/master.m3u8"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = client(&server);
+    let path = "/vod/curte/main/start/1/end/2/master.m3u8";
+
+    assert_eq!(client.supports_pinned_vod(), None);
+    assert_eq!(client.vod_playlist_pinned(path).await.unwrap(), None);
+    assert_eq!(client.supports_pinned_vod(), Some(false));
+    assert_eq!(client.vod_playlist_pinned(path).await.unwrap(), None);
+
+    server.verify().await;
 }
 
 #[derive(Clone)]
