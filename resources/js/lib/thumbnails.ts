@@ -47,6 +47,25 @@ export function previewUrl(eventId: string): string {
     return mediaUrl(eventId, 'preview.gif');
 }
 
+/**
+ * The thumbnail of an event that is still running, cache-busted by `tick`.
+ *
+ * Frigate rewrites an in-progress event's thumbnail as the detection continues, and it answers
+ * with a long-lived cache header, so the plain URL would keep showing the first frame. `tick` is
+ * any changing number (`events-store.ts` bumps one every 15 s); Frigate ignores the parameter.
+ */
+export function liveThumbnailUrl(eventId: string, tick: number): string {
+    const url = thumbnailUrl(eventId);
+
+    if (url === '') {
+        return '';
+    }
+
+    const stamp = Number.isFinite(tick) ? Math.max(0, Math.floor(tick)) : 0;
+
+    return `${url}?ts=${stamp}`;
+}
+
 /** True for the leading cards that should beat the rest of the grid to the network. */
 export function hasPriority(index: number): boolean {
     return index >= 0 && index < PRIORITY_THUMBNAILS;

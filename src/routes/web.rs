@@ -36,6 +36,7 @@ pub fn routes(route: &mut Router) {
         route.get("/api/live/cameras", api::live::index);
         route.get("/api/timeline", api::timeline::index);
         route.get("/api/health", api::health::show);
+        route.get("/api/stream", api::stream::index);
     });
 
     route

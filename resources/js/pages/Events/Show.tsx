@@ -11,6 +11,7 @@ import {
 } from 'solid-js';
 
 import HlsPlayer from '../../components/player/HlsPlayer';
+import Scrubber from '../../components/player/Scrubber';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
@@ -532,6 +533,14 @@ export default function Show(props: ShowPageProps) {
                                                         startAt={loaded().startAt}
                                                         poster={posterUrl()}
                                                         onReady={(element) => setVideo(element)}
+                                                    />
+
+                                                    <Scrubber
+                                                        class="rounded-panel border border-line bg-surface px-3 py-2"
+                                                        video={video()}
+                                                        clips={loaded().clips}
+                                                        camera={data().camera}
+                                                        markers={data().markers}
                                                     />
 
                                                     <div class="flex flex-wrap items-center gap-2">

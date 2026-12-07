@@ -49,9 +49,10 @@ export type EventCardData = {
     plus_id: string | null;
     box: unknown;
     data: Record<string, unknown>;
-    /** Built by the server as `thumbnail.jpg`; the grid ignores it and derives `thumbnail.webp` from
-     * `id` via `lib/thumbnails.ts`, so every card follows one proxy convention. */
-    thumbnailUrl: string;
+    /** Built by the server as `thumbnail.jpg` for the Inertia page; the grid ignores it and derives
+     * `thumbnail.webp` from `id` via `lib/thumbnails.ts`, so every card follows one proxy
+     * convention. A row merged in from `/api/stream` has no server-built URL at all. */
+    thumbnailUrl?: string;
 };
 
 export type EventPage = {

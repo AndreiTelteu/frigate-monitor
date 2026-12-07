@@ -11,7 +11,7 @@ use laravel::db;
 
 use crate::frigate::Event;
 use crate::models::event;
-use crate::sync::Result;
+use crate::sync::{Result, stream};
 
 /// Rows per `INSERT ... ON CONFLICT` statement and per transaction.
 pub const BATCH_ROWS: usize = 1_000;
@@ -22,6 +22,9 @@ pub async fn upsert(server_id: u64, events: &[Event]) -> Result<u64> {
 
     for batch in events.chunks(BATCH_ROWS) {
         written += db::transaction(async |_| event::upsert(server_id, batch).await).await?;
+
+        // Announced after the commit: a rolled-back batch must never reach a browser.
+        stream::publish_events(batch);
     }
 
     Ok(written)

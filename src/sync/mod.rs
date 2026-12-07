@@ -54,6 +54,7 @@ pub mod incremental;
 pub mod leadership;
 pub mod state;
 pub mod store;
+pub mod stream;
 pub mod worker;
 
 use crate::frigate;

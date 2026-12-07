@@ -1,0 +1,14 @@
+{
+  "id": "023",
+  "criteriaSatisfied": true,
+  "result": "GET /api/stream sits in the authenticated group next to the other /api reads and returns text/event-stream with cache-control: no-cache and X-Accel-Buffering: no, fed by a process-wide broadcast of event.upsert, event.end and sync.status. The sync write path is the publisher and announces only after the batch transaction commits, so a rolled-back write cannot reach a browser, and the payload is built explicitly rather than by serialising Frigate's row, with a test comparing it to EventItem. The client parses frames strictly, merges without refetching, reconnects automatically, and falls back to a 10s polling refresh when SSE is unavailable before returning to SSE. Filters are applied at merge time so the tab-wide connection stays policy-free. The grid mounts the store once per page, inserts new matching events in the current sort order, updates existing rows in place so event.end does not move a row under the cursor, and renders the LIVE badge with a tick-refreshed thumbnail. A real browser check through nginx received event.end for a real event and sync.status frames with no console errors.",
+  "limitations": "The keep-alive comment is a bare colon rather than the literal ': ping' because the framework exposes only the interval. The broadcast is process-local with no Redis pub/sub, so two instances would not share a stream, and a separate sync:run CLI publishes into its own process. tokio's sync feature is enabled transitively rather than explicitly in Cargo.toml. The stream carries no server_id, so with more than one Frigate server it could announce rows the active server's feed does not show; v1 has one. The polling fallback was verified not to fire while SSE is healthy, but its router.reload path was not exercised end to end. The LIVE badge could not be seen on real data because no in-progress event existed at test time; it is covered by the fake-source test.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"]
+  ]
+}

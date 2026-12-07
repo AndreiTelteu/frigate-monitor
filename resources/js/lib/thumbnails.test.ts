@@ -4,6 +4,7 @@ import {
     HOVER_PREVIEW_ENABLED,
     PRIORITY_THUMBNAILS,
     hasPriority,
+    liveThumbnailUrl,
     previewUrl,
     thumbnailUrl,
 } from './thumbnails';
@@ -30,6 +31,23 @@ describe('previewUrl', () => {
     it('points at the GIF preview for the same event', () => {
         expect(previewUrl(ID)).toBe(`/frigate/api/events/${ID}/preview.gif`);
         expect(previewUrl(' ')).toBe('');
+    });
+});
+
+describe('liveThumbnailUrl', () => {
+    it('busts the cache of an in-progress card with the tick', () => {
+        expect(liveThumbnailUrl(ID, 3)).toBe(`/frigate/api/events/${ID}/thumbnail.webp?ts=3`);
+        expect(liveThumbnailUrl(ID, 3)).not.toBe(liveThumbnailUrl(ID, 4));
+    });
+
+    it('keeps a missing id missing instead of building "?ts=" alone', () => {
+        expect(liveThumbnailUrl('', 3)).toBe('');
+        expect(liveThumbnailUrl(' ', 3)).toBe('');
+    });
+
+    it('rounds a tick that is not a whole number', () => {
+        expect(liveThumbnailUrl(ID, 2.7)).toBe(`/frigate/api/events/${ID}/thumbnail.webp?ts=2`);
+        expect(liveThumbnailUrl(ID, Number.NaN)).toBe(`/frigate/api/events/${ID}/thumbnail.webp?ts=0`);
     });
 });
 

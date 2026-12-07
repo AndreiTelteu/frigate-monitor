@@ -2,6 +2,7 @@ pub mod events;
 pub mod health;
 pub mod live;
 pub mod playback;
+pub mod stream;
 pub mod timeline;
 
 use laravel::prelude::*;

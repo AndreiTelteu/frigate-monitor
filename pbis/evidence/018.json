@@ -1,0 +1,12 @@
+{
+  "id": "018",
+  "criteriaSatisfied": true,
+  "result": "The scrubber keeps its policy free of the DOM: snapshot URLs, one-second bucketing, a ThumbnailQueue capped at two concurrent requests with priority on the current position and AbortController cancellation for superseded ones, an LRU of 300 images and a fallback to the nearest event thumbnail on 404/500. The component draws the playhead with requestAnimationFrame, shows the preview only while dragging with 120ms debounce, writes currentTime only on pointer down and up so HLS does not rebuffer on every pixel, and prefetches playhead +/-10s every 2s from requestIdleCallback. The label shows HH:MM:SS plus the delta to the event boundaries. Verified against the real NVR: snapshot.jpg?height=160 answers 200 image/jpeg in 0.59-0.67s, an expired timestamp answers 404, and a real browser drag produced three 200 requests on distinct seconds with no concurrency above one.",
+  "limitations": "No Playwright spec is committed, so the browser check ran from a temp directory with headless Chromium and is not reproducible via npm test. The popup layout at the rail edges was reasoned about but not seen rendered. snapshot.webp cannot be used as a format on 0.18.4 because the server answers image/jpeg, so the .jpg path is the honest one. A preview costs about 0.6s per frame, which is why throttling is mandatory rather than an optimisation. Prefetch only runs in requestIdleCallback, so a busy tab can delay it.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"],
+    ["cargo", "test"]
+  ]
+}

@@ -93,29 +93,37 @@ impl Health {
 
     /// Record the outcome of one cycle.
     pub fn record(&self, report: &Report<'_>) {
-        let mut entries = self.lock();
-        let entry = entries.entry(report.server_id).or_default();
+        let servers = {
+            let mut entries = self.lock();
+            let entry = entries.entry(report.server_id).or_default();
 
-        entry.note(report.server_id, report.server, report.now);
-        entry.last_rows = report.rows;
-        entry.last_duration_ms = report.duration_ms;
-        entry.degraded_cameras = report.degraded_cameras.clone();
+            entry.note(report.server_id, report.server, report.now);
+            entry.last_rows = report.rows;
+            entry.last_duration_ms = report.duration_ms;
+            entry.degraded_cameras = report.degraded_cameras.clone();
 
-        match &report.error {
-            None => {
-                entry.ok = true;
-                entry.last_success_at = Some(report.now);
-                entry.consecutive_failures = 0;
-                entry.next_attempt_at = None;
-                entry.last_error = None;
+            match &report.error {
+                None => {
+                    entry.ok = true;
+                    entry.last_success_at = Some(report.now);
+                    entry.consecutive_failures = 0;
+                    entry.next_attempt_at = None;
+                    entry.last_error = None;
+                }
+                Some(error) => {
+                    entry.ok = false;
+                    entry.consecutive_failures = entry.consecutive_failures.saturating_add(1);
+                    entry.next_attempt_at = Some(report.now + backoff_seconds(entry.consecutive_failures));
+                    entry.last_error = Some(error.clone());
+                }
             }
-            Some(error) => {
-                entry.ok = false;
-                entry.consecutive_failures = entry.consecutive_failures.saturating_add(1);
-                entry.next_attempt_at = Some(report.now + backoff_seconds(entry.consecutive_failures));
-                entry.last_error = Some(error.clone());
-            }
-        }
+
+            entries.values().cloned().collect::<Vec<_>>()
+        };
+
+        // Outside the lock: `publish` must not run while the map is held, or a slow subscriber
+        // would block `/api/health` behind it.
+        crate::sync::stream::publish_sync_status(&servers);
     }
 
     /// Epoch seconds before which the next cycle should not call Frigate.

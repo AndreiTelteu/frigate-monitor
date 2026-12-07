@@ -16,7 +16,9 @@ import LabelBadge from '../../components/ui/LabelBadge';
 import Thumbnail from '../../components/ui/Thumbnail';
 import { cx } from '../../lib/classes';
 import type { EventCardData } from '../../lib/events';
+import { isLiveEvent } from '../../lib/events-store';
 import { labelDisplayName } from '../../lib/labels';
+import { hasPriority, liveThumbnailUrl } from '../../lib/thumbnails';
 
 import { GRID_GAP, rowCountFor, rowHeightFor, rowRangeFor, columnsForWidth } from './grid';
 
@@ -24,6 +26,8 @@ export type EventGridProps = {
     items: EventCardData[];
     /** Off by default; enabling it makes every hover start an ffmpeg job on the NVR. */
     hoverPreview?: boolean;
+    /** The store's cache-buster: a live card's thumbnail URL changes with every tick. */
+    thumbnailTick?: number;
 };
 
 const CARD =
@@ -178,6 +182,8 @@ export default function EventGrid(props: EventGridProps) {
      * first rendered row. Without this, scrolling past the active card would leave the grid with no
      * tabbable card and Tab would skip the whole list.
      */
+    const thumbnailTick = () => props.thumbnailTick ?? 0;
+
     const roving = createMemo(() => {
         const total = props.items.length;
 
@@ -223,8 +229,18 @@ export default function EventGrid(props: EventGridProps) {
         >
             <For each={virtualizer.getVirtualItems()}>
                 {(row) => {
-                    const [start, end] = rowRangeFor(props.items.length, row.index, columns());
-                    const cards = () => props.items.slice(start, end);
+                    // Both the column count and the item list change while a row is mounted: a
+                    // breakpoint resize rewrites every slice, and the stream can insert a row. The
+                    // range therefore has to stay reactive; computing it once leaves cards in the
+                    // wrong row (and duplicates them) after the first measurement.
+                    const range = createMemo(() =>
+                        rowRangeFor(props.items.length, row.index, columns()),
+                    );
+                    const cards = () => {
+                        const [start, end] = range();
+
+                        return props.items.slice(start, end);
+                    };
 
                     return (
                         <div
@@ -241,13 +257,14 @@ export default function EventGrid(props: EventGridProps) {
                         >
                             <Index each={cards()}>
                                 {(item, offset) => {
-                                    const index = () => start + offset;
+                                    const index = () => range()[0] + offset;
 
                                     return (
                                         <EventCard
                                             event={item()}
                                             index={index()}
                                             hoverPreview={props.hoverPreview ?? false}
+                                            thumbnailTick={thumbnailTick()}
                                             tabIndex={roving() === index() ? 0 : -1}
                                             onFocus={() => setActive(index())}
                                             onKeyDown={(event) => onKeyDown(event, index())}
@@ -270,6 +287,7 @@ type EventCardProps = {
     event: EventCardData;
     index: number;
     hoverPreview: boolean;
+    thumbnailTick: number;
     tabIndex: number;
     height: number;
     onFocus: () => void;
@@ -277,6 +295,50 @@ type EventCardProps = {
     onMountCard: (index: number, element: HTMLAnchorElement) => void;
     onUnmountCard: (index: number, element: HTMLAnchorElement) => void;
 };
+
+const LIVE_BOX = 'relative aspect-video w-full overflow-hidden bg-surface-raised';
+const LIVE_PLACEHOLDER = 'flex h-full w-full items-center justify-center text-2xs text-fg-subtle';
+const LIVE_IMAGE =
+    'h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]';
+
+/**
+ * The thumbnail of a running event.
+ *
+ * `Thumbnail` derives its URL from the event id alone, which is what keeps it cacheable for a
+ * finished event; a live one is rewritten by Frigate, so its URL has to change with the store's
+ * `thumbnailTick`. Hover previews stay off here for the same reason they are off everywhere else.
+ */
+function LiveThumbnail(props: { eventId: string; alt: string; index: number; tick: number }) {
+    const [failedSource, setFailedSource] = createSignal('');
+    const src = () => liveThumbnailUrl(props.eventId, props.tick);
+    const failed = () => src() !== '' && failedSource() === src();
+    const visible = () => src() !== '' && !failed();
+
+    return (
+        <div class={LIVE_BOX}>
+            <Show
+                when={visible()}
+                fallback={
+                    <div class={LIVE_PLACEHOLDER} aria-hidden="true">
+                        no thumbnail
+                    </div>
+                }
+            >
+                <img
+                    src={src()}
+                    alt={props.alt}
+                    width="640"
+                    height="360"
+                    loading={hasPriority(props.index) ? 'eager' : 'lazy'}
+                    decoding="async"
+                    fetchpriority={hasPriority(props.index) ? 'high' : undefined}
+                    class={LIVE_IMAGE}
+                    onError={() => setFailedSource(src())}
+                />
+            </Show>
+        </div>
+    );
+}
 
 function EventCard(props: EventCardProps) {
     let element: HTMLAnchorElement | undefined;
@@ -293,6 +355,8 @@ function EventCard(props: EventCardProps) {
         }
     });
 
+    const live = () => isLiveEvent(props.event);
+    const alt = () => `${props.event.camera} ${labelDisplayName(props.event.label)}`;
     const score = () => (props.event.top_score === null ? null : props.event.top_score.toFixed(2));
 
     return (
@@ -306,18 +370,30 @@ function EventCard(props: EventCardProps) {
             class={CARD}
             style={{ height: `${props.height}px` }}
         >
-            <Thumbnail
-                eventId={props.event.id}
-                alt={`${props.event.camera} ${labelDisplayName(props.event.label)}`}
-                index={props.index}
-                hoverPreview={props.hoverPreview}
-            />
+            <Show
+                when={live()}
+                fallback={
+                    <Thumbnail
+                        eventId={props.event.id}
+                        alt={alt()}
+                        index={props.index}
+                        hoverPreview={props.hoverPreview}
+                    />
+                }
+            >
+                <LiveThumbnail
+                    eventId={props.event.id}
+                    alt={alt()}
+                    index={props.index}
+                    tick={props.thumbnailTick}
+                />
+            </Show>
 
             <div class="flex h-20 flex-col gap-1 overflow-hidden px-3 py-2">
                 <div class="flex items-center justify-between gap-2">
                     <LabelBadge label={props.event.label} class="truncate" />
-                    <Show when={props.event.end_time === null}>
-                        <Badge tone="warning">live</Badge>
+                    <Show when={live()}>
+                        <Badge tone="warning">LIVE</Badge>
                     </Show>
                 </div>
                 <p class="truncate text-xs text-fg-muted">
