@@ -1,0 +1,14 @@
+{
+  "id": "008",
+  "criteriaSatisfied": true,
+  "result": "The CI workflow runs on push and pull_request with two jobs. Rust: fmt --all --check, clippy --all-targets with -D warnings, migrate against the CI database, then cargo test, with postgres:16-alpine and redis:7-alpine services and healthchecks. Frontend: npm ci, types:check, vitest run and the production build. Caches cover the cargo registry, the relocated build-dir and npm, keyed on the lockfiles. Windows-only pins in rust-toolchain.toml and .cargo/config.toml are preserved for local builds and neutralised in CI through RUSTUP_TOOLCHAIN and CARGO_BUILD_TARGET instead of being deleted. deploy/README.md documents the identical local gates.",
+  "limitations": "There is no Git remote, so no GitHub Actions run could be triggered: the 'first green run' criterion is recorded as a deviation rather than claimed. Cache save/restore, service healthcheck timing and the actual Linux compile/link are therefore unverified. Two real problems were found only by running the gates: without a .env the app defaults to production and migrate cancels with exit 1 (fixed with APP_ENV=testing), and rust-cache would have cached the wrong directory because .cargo/config.toml moves build-dir into CARGO_HOME (fixed with an explicit actions/cache). The PBI's Verificare block lists non---all variants of fmt and clippy; the workflow runs the stricter forms the project uses locally.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"]
+  ]
+}

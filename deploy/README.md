@@ -287,3 +287,88 @@ Obs.: segmentele sunt **fMP4** (`*.m4s`), nu `.ts` — pe 0.18 playlist-ul are
 | HLS se încarcă în valuri / player blocat | s-a activat buffering (nu scoate `proxy_buffering off`) |
 | WSS întoarce 400 | lipsesc `Upgrade`/`Connection` (vezi `map $http_upgrade`) |
 | `404` la `master.m3u8` cerut de sub `/api/vod/` | corect: playlists stau la `/vod/` (§7.3) |
+
+## 8. Gate-uri locale — aceleași comenzi ca în CI
+
+`.github/workflows/ci.yml` rulează pe fiecare push/PR exact comenzile de mai jos.
+Local se pot rula doar cu **Postgres 16 și Redis 7 pornite** (§1 cu Docker, sau §5
+fără Docker) și cu `DATABASE_URL` / `REDIS_URL` setate (aplicația citește `.env`).
+
+### 8.1 Comenzile, în ordinea din workflow
+
+```powershell
+# Dacă `cargo` nu e în PATH (shell nou, task runner, IDE), calea absolută merge mereu.
+$cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe"   # C:\Users\Andrei\.cargo\bin\cargo.exe
+
+# 1. formatare, ca în CI: doar verifică, nu rescrie nimic
+& $cargo fmt --all --check
+
+# 2. lint, cu warnings ca erori
+& $cargo clippy --all-targets -- -D warnings
+
+# 3. migrări pe baza din DATABASE_URL — testele Rust pornesc aplicația
+& $cargo run --quiet -- migrate    # echivalent: C:\Users\Andrei\.laravel\bin\laravel.exe migrate
+
+# 4. teste Rust (harness-ul își creează baze efemere; rolul are nevoie de CREATEDB)
+& $cargo test
+
+# 5. frontend — nu are nevoie de Postgres/Redis
+npm ci
+npm run types:check
+npx vitest run
+npm run build
+```
+
+Măsurat pe această mașină (2026-12-07), cu Postgres 16 portabil și Redis 7 din WSL (§5):
+
+| Comandă | Exit | Observații |
+|---|---|---|
+| `cargo fmt --all --check` | 0 | |
+| `cargo clippy --all-targets -- -D warnings` | 0 | vezi nota despre linker mai jos |
+| `cargo run --quiet -- migrate` | 0 | 12 migrări pe o bază goală |
+| `cargo test` | 0 | 33 teste în 6 binare de test |
+| `npm ci` | 0 | 224 pachete |
+| `npm run types:check` | 0 | `tsc --noEmit` |
+| `npx vitest run` | 0 | 6 teste, 2 fișiere |
+| `npm run build` | 0 | warning de chunk > 500 kB, nu e eroare |
+
+Avertismentul de linker `corrupt .drectve at end of def file` vine de la MinGW/gcc,
+nu de la rustc: lint-ul `#[warn(linker_messages)]` ignoră `-D warnings`, deci gate-ul
+rămâne verde. Nu e o problemă de cod, nu se „repară" în CI.
+
+### 8.2 Ce diferă în CI (și de ce)
+
+- `RUSTUP_TOOLCHAIN=stable` — `rust-toolchain.toml` fixează
+  `stable-x86_64-pc-windows-gnu` (mașina are MinGW-w64, nu workload-ul MSVC). Pe un
+  runner Linux toolchain-ul acela nu există; variabila de mediu are prioritate față
+  de fișier, deci pin-ul local rămâne neatins.
+- `CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu` — `.cargo/config.toml` fixează
+  `[build] target = x86_64-pc-windows-gnu` plus linker gcc de Windows; pe Linux ar
+  cross-compila și ar eșua la linkare. Variabila de mediu câștigă în fața fișierului.
+- `RUSTFLAGS="-D warnings"` — ca să prinzi warning-urile înainte de push, rulează
+  local cu aceeași setare:
+
+  ```powershell
+  $env:RUSTFLAGS = '-D warnings'
+  cargo clippy --all-targets -- -D warnings
+  cargo test
+  Remove-Item Env:RUSTFLAGS   # altfel rămâne setat în sesiunea curentă
+  ```
+
+- `APP_ENV=testing` — în CI nu există `.env`, iar implicit aplicația intră în
+  `production`, unde `migrate` cere confirmare:
+  `The application is in production.` / `Command cancelled.` (exit 1). Local `.env`
+  are `APP_ENV=local`, deci nu apare.
+- Serviciile: `postgres:16-alpine` (user `postgres`, deci are `CREATEDB`) și
+  `redis:7-alpine`, cu healthcheck-uri; local sunt cele din §1/§5.
+- Cache: `Swatinem/rust-cache` pentru registry + `actions/cache` pentru
+  `~/.cargo/build/laravel-rust` (fișierul `.cargo/config.toml` mută `build-dir` în
+  CARGO_HOME, deci artefactele nu sunt în `target/`), ambele cheiate pe `Cargo.lock`;
+  `setup-node` cu `cache: npm` cheiat pe `package-lock.json`.
+
+### 8.3 Verificat și neverificat
+
+- Verificat local: toate cele 8 comenzi din §8.1, exit 0 (tabelul de mai sus).
+- Neverificat: un run real de GitHub Actions — repo-ul nu are remote încă, deci
+  „primul run verde" din PBI 008 nu se poate închide de aici. La fel, comportamentul
+  linkării pe Linux (target `gnu`) nu se poate proba pe această mașină.
