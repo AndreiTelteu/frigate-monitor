@@ -1,6 +1,6 @@
 # Laravel for Rust Application
 
-This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
+This is a full-stack Laravel for Rust application with an Inertia + **SolidJS** + TypeScript + Tailwind frontend, rendered through `inertia-adapter-solid` (community adapter — use only its stable core: `Link`, `router`, `usePage`, `usePoll`; no `Deferred`/`InfiniteScroll`/`merge`). React is not used anywhere in this project.
 
 ## Project Layout
 
@@ -13,7 +13,8 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
-- `resources/js/pages/` — Inertia React page components.
+- `resources/js/pages/` — Inertia Solid page components (`.tsx` compiled by `vite-plugin-solid`, JSX with `jsxImportSource: solid-js`).
+- `src/frigate/` — Pure, framework-free Frigate client and timeline logic (no `laravel::` types here).
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands
@@ -23,8 +24,8 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Lint Rust: `cargo clippy --all-targets`
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
-- Lint/format frontend: `npm run check` / `npm run check:fix`
-- Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Build frontend assets: `npm run build`
+- Deploy config (nginx, Postgres, Redis): see `deploy/README.md`
 
 ## Conventions
 
@@ -44,5 +45,5 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `auth-and-authorization` — Session/request authentication, auth pages, `#[policy]` structs, and permission checks.
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
-- `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
+- `inertia-frontend` — Building Inertia v3 pages, forms, shared props and assets. The skill text is written for the upstream React template; in this project the same patterns apply to **SolidJS** (`solid-js`, `vite-plugin-solid`, `inertia-adapter-solid`), so translate component syntax accordingly.
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
