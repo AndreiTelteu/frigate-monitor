@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@solidjs/testing-library';
+import { render, screen } from '@solidjs/testing-library';
 import { createComponent } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 
@@ -31,7 +31,7 @@ function mount(overrides: Partial<TimelinePageProps> = {}) {
 }
 
 describe('TimelineView', () => {
-    it('renders the empty state instead of a timeline frame for an empty day', () => {
+    it('renders the empty state instead of a day list for an empty day', () => {
         const { container } = mount();
 
         expect(screen.getByText('No recordings on this day')).toBeTruthy();
@@ -50,7 +50,7 @@ describe('TimelineView', () => {
         expect(screen.queryByRole('group', { name: /recordings timeline/i })).toBeNull();
     });
 
-    it('draws coverage, hatching and label-coloured markers on a recorded day', () => {
+    it('lists the recorded hour with its event as a labelled link', () => {
         const { container } = mount({
             coverage: {
                 range: DAY,
@@ -70,67 +70,42 @@ describe('TimelineView', () => {
         expect(screen.getByRole('group', { name: /recordings timeline/i })).toBeTruthy();
         expect(container.querySelector('[data-span]')).not.toBeNull();
         expect(container.querySelector('[data-gap]')).not.toBeNull();
+        expect(container.querySelectorAll('[data-hour-row]')).toHaveLength(1);
 
-        const marker = container.querySelector('[data-marker="event-1"]') as HTMLElement;
+        const marker = container.querySelector('[data-marker="event-1"]') as HTMLAnchorElement;
 
-        expect(marker).not.toBeNull();
+        expect(marker.tagName).toBe('A');
+        expect(marker.getAttribute('href')).toContain('/events/event-1');
         expect(marker.getAttribute('title')).toContain('person');
         expect(marker.getAttribute('title')).toContain('45 s');
-        expect(marker.style.backgroundColor).toContain('--color-label-person');
+        expect(marker.querySelector('svg')).not.toBeNull();
     });
 
-    it('groups the day and zoom controls under the label a reader sees', () => {
+    it('names the day and camera controls and keeps both day steppers reachable', () => {
         mount();
 
         expect(screen.getByRole('group', { name: 'Day' })).toBeTruthy();
-        expect(screen.getByRole('group', { name: 'Zoom' })).toBeTruthy();
+        expect(screen.getByRole('group', { name: 'Cameras' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Previous day with recordings' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Next day with recordings' })).toBeTruthy();
-    });
-
-    it('makes every hour a named, pressed-state button instead of a mouse-only track', () => {
-        mount({
-            coverage: {
-                range: DAY,
-                spans: [{ start_time: DAY.start, end_time: DAY.end, streams: ['main'] }],
-                unavailable: [],
-            },
-        });
-
-        const hours = screen.getAllByRole('button', { name: /^Show \d{2}:\d{2}/ });
-
-        expect(hours).toHaveLength(24);
-        expect(hours[0].getAttribute('aria-pressed')).toBe('false');
-
-        fireEvent.click(hours[3]);
-
-        expect(hours[3].getAttribute('aria-pressed')).toBe('true');
-        expect(screen.getByRole('button', { name: 'Day' }).getAttribute('aria-pressed')).toBe(
-            'false',
+        expect(screen.getByRole('button', { name: 'Curte' }).getAttribute('aria-pressed')).toBe(
+            'true',
         );
     });
 
-    it('gives a marker a name a screen reader can announce and keeps it focusable', () => {
+    it('collapses a quiet stretch in the middle of the day into one row', () => {
         const { container } = mount({
             coverage: {
                 range: DAY,
-                spans: [{ start_time: DAY.start, end_time: DAY.start + 3_600, streams: ['main'] }],
+                spans: [
+                    { start_time: DAY.start, end_time: DAY.start + 3_600, streams: ['main'] },
+                    { start_time: DAY.start + 4 * 3_600, end_time: DAY.start + 5 * 3_600, streams: ['main'] },
+                ],
                 unavailable: [],
             },
-            markers: [
-                {
-                    id: 'event-2',
-                    start_time: DAY.start + 120,
-                    end_time: DAY.start + 150,
-                    label: 'car',
-                },
-            ],
         });
 
-        const marker = container.querySelector('[data-marker="event-2"]') as HTMLElement;
-
-        expect(marker.tagName).toBe('BUTTON');
-        expect(marker.getAttribute('aria-label')).toContain('car');
-        expect(marker.getAttribute('tabindex')).toBeNull();
+        expect(container.querySelectorAll('[data-hour-row]')).toHaveLength(2);
+        expect(screen.getAllByText(/^No recording /)).toHaveLength(1);
     });
 });

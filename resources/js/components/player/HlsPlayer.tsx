@@ -10,14 +10,15 @@ import {
     onMount,
     splitProps,
     untrack,
+    type JSX,
 } from 'solid-js';
 
 import { cx } from '../../lib/classes';
 import { t } from '../../i18n';
-import Button from '../ui/Button';
 import ErrorState from '../ui/ErrorState';
 import Select from '../ui/Select';
 
+import Icon from './icons';
 import { allowsRepeat, seekMedia, shortcutFor, stepFrame } from './keyboard';
 import { PLAYBACK_RATES, clampPlaybackRate } from './modes';
 
@@ -42,7 +43,13 @@ export type HlsPlayerProps = {
     muted?: boolean;
     onMutedChange?: (muted: boolean) => void;
     class?: string;
+    /** Rendered inside the surface above the controls (the scrubber), so fullscreen keeps it. */
+    children?: JSX.Element;
 };
+
+const CONTROL =
+    'grid size-11 place-items-center rounded-full text-fg-muted transition-colors hover:bg-surface-overlay ' +
+    'hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
 const NETWORK_RETRY_LIMIT = 2;
 const NETWORK_RETRY_BASE_DELAY_MS = 500;
@@ -81,6 +88,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
         'muted',
         'onMutedChange',
         'class',
+        'children',
     ]);
 
     let video!: HTMLVideoElement;
@@ -385,7 +393,16 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                 </p>
             </Show>
 
-            <div class="relative" aria-busy={phase() === 'loading'}>
+            {/* Tapping the picture plays or pauses: the gesture every phone user already knows. */}
+            <div
+                class="relative cursor-pointer"
+                aria-busy={phase() === 'loading'}
+                onClick={() => {
+                    if (!error()) {
+                        togglePlayback();
+                    }
+                }}
+            >
                 <video
                     ref={video}
                     class="aspect-video w-full bg-black"
@@ -441,9 +458,26 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                     </div>
                 </Show>
 
+                {/* Decorative: the labelled Play button below is the control; this one only says
+                    "tap here" on the picture itself. */}
+                <Show when={phase() === 'ready' && !playing() && !error()}>
+                    <div
+                        class="pointer-events-none absolute inset-0 grid place-items-center"
+                        data-player-cue="true"
+                        aria-hidden="true"
+                    >
+                        <span class="grid size-16 place-items-center rounded-full bg-black/55 text-white shadow-lg ring-1 ring-white/20">
+                            <Icon name="play" class="ml-0.5 size-8" />
+                        </span>
+                    </div>
+                </Show>
+
                 <Show when={error()}>
                     {(playerError) => (
-                        <div class="absolute inset-0 overflow-auto bg-canvas/90 p-4">
+                        <div
+                            class="absolute inset-0 cursor-auto overflow-auto bg-canvas/90 p-4"
+                            onClick={(event) => event.stopPropagation()}
+                        >
                             <ErrorState
                                 class="mx-auto max-w-md"
                                 title={playerError().title}
@@ -458,30 +492,57 @@ export default function HlsPlayer(props: HlsPlayerProps) {
             </div>
 
             <Show when={!error()}>
-                <div class="flex items-center gap-2 border-t border-line bg-surface/90 px-3 py-2">
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={playing() ? t('show.player.pause') : t('show.player.play')}
-                        onClick={togglePlayback}
-                    >
-                        <span aria-hidden="true">{playing() ? '❚❚' : '▶'}</span>
-                    </Button>
+                <div class="border-t border-line bg-surface">
+                    {/* The scrubber lives inside the surface so it survives fullscreen. */}
+                    <Show when={local.children}>
+                        <div class="px-4 pt-1">{local.children}</div>
+                    </Show>
 
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={muted() ? t('show.player.unmute') : t('show.player.mute')}
-                        onClick={toggleMute}
-                    >
-                        <span aria-hidden="true">{muted() ? '🔇' : '🔊'}</span>
-                    </Button>
+                    <div class="flex items-center justify-between gap-1 px-2 pb-2">
+                        <div class="flex items-center">
+                            <button
+                                type="button"
+                                class={CONTROL}
+                                aria-label={t('show.player.back10')}
+                                onClick={() => seekMedia(video, -10)}
+                            >
+                                <Icon name="back10" />
+                            </button>
 
-                    <div class="ml-auto flex items-center gap-2 text-xs text-fg-muted">
-                        <span id={speedLabelId}>{t('show.player.speed')}</span>
-                        <div class="w-20">
+                            <button
+                                type="button"
+                                class="grid size-12 place-items-center rounded-full bg-accent text-accent-fg transition-colors hover:bg-accent-strongfocus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                                aria-label={playing() ? t('show.player.pause') : t('show.player.play')}
+                                onClick={togglePlayback}
+                            >
+                                <Icon name={playing() ? 'pause' : 'play'} class="size-6" />
+                            </button>
+
+                            <button
+                                type="button"
+                                class={CONTROL}
+                                aria-label={t('show.player.forward10')}
+                                onClick={() => seekMedia(video, 10)}
+                            >
+                                <Icon name="forward10" />
+                            </button>
+                        </div>
+
+                        <div class="flex items-center">
+                            <button
+                                type="button"
+                                class={CONTROL}
+                                aria-label={muted() ? t('show.player.unmute') : t('show.player.mute')}
+                                onClick={toggleMute}
+                            >
+                                <Icon name={muted() ? 'muted' : 'volume'} />
+                            </button>
+
+                            <span id={speedLabelId} class="sr-only">
+                                {t('show.player.speed')}
+                            </span>
                             <Select
-                                class="h-8 py-1 pr-7 text-xs"
+                                class="h-11 w-[4.5rem] rounded-full border-transparent bg-transparent px-3 py-0 pr-6 text-sm font-semibold tabular-nums"
                                 aria-labelledby={speedLabelId}
                                 onChange={(event) => changeRate(Number(event.currentTarget.value))}
                             >
@@ -493,27 +554,27 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                                     )}
                                 </For>
                             </Select>
-                        </div>
 
-                        <Show when={pipAvailable()}>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                aria-label={pip() ? t('show.player.exitPip') : t('show.player.pip')}
-                                onClick={() => void togglePip()}
+                            <Show when={pipAvailable()}>
+                                <button
+                                    type="button"
+                                    class={cx(CONTROL, 'hidden sm:grid')}
+                                    aria-label={pip() ? t('show.player.exitPip') : t('show.player.pip')}
+                                    onClick={() => void togglePip()}
+                                >
+                                    <Icon name="pip" />
+                                </button>
+                            </Show>
+
+                            <button
+                                type="button"
+                                class={CONTROL}
+                                aria-label={fullscreen() ? t('show.player.exitFullscreen') : t('show.player.fullscreen')}
+                                onClick={toggleFullscreen}
                             >
-                                <span aria-hidden="true">⧉</span>
-                            </Button>
-                        </Show>
-
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={fullscreen() ? t('show.player.exitFullscreen') : t('show.player.fullscreen')}
-                            onClick={toggleFullscreen}
-                        >
-                            <span aria-hidden="true">⛶</span>
-                        </Button>
+                                <Icon name={fullscreen() ? 'exitFullscreen' : 'fullscreen'} />
+                            </button>
+                        </div>
                     </div>
                 </div>
             </Show>

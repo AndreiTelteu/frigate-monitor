@@ -587,15 +587,13 @@ export default function Index(props: EventsPageProps) {
     return (
         <AppLayout>
             <section class="space-y-5">
-                <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h1 class="text-3xl font-semibold tracking-tight text-balance text-fg">{t('events.title')}</h1>
-                    <p class="text-base text-fg-muted">{t('events.count', { count: props.counts.total })}</p>
-                    <Show when={page.loading}>
-                        <span class="text-xs text-fg-muted" role="status" aria-live="polite">
-                            {t('events.loadingMore')}
-                        </span>
-                    </Show>
-                </header>
+                {/* Not drawn: the page is self-evident, but a screen reader still needs its heading. */}
+                <h1 class="sr-only">{t('events.title')}</h1>
+                <Show when={page.loading}>
+                    <p class="text-xs text-fg-muted" role="status" aria-live="polite">
+                        {t('events.loadingMore')}
+                    </p>
+                </Show>
 
                 <Show when={banner()}>
                     {(status) => (

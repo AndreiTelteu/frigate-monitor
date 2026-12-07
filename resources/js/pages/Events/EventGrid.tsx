@@ -294,7 +294,7 @@ type EventCardProps = {
     onUnmountCard: (index: number, element: HTMLAnchorElement) => void;
 };
 
-const LIVE_BOX = 'relative aspect-video w-full overflow-hidden bg-surface-raised';
+const LIVE_BOX = 'relative h-full w-full overflow-hidden bg-surface-raised';
 const LIVE_PLACEHOLDER = 'flex h-full w-full items-center justify-center text-2xs text-fg-muted';
 const LIVE_IMAGE =
     'h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]';
@@ -377,6 +377,7 @@ function EventCard(props: EventCardProps) {
                         eventId={props.event.id}
                         alt=""
                         index={props.index}
+                        class="aspect-auto! h-full"
                         hoverPreview={props.hoverPreview}
                     />
                 }

@@ -11,6 +11,8 @@ import {
 } from 'solid-js';
 
 import HlsPlayer from '../../components/player/HlsPlayer';
+import Icon from '../../components/player/icons';
+import { cx } from '../../lib/classes';
 import Scrubber from '../../components/player/Scrubber';
 import {
     allowsRepeat,
@@ -57,7 +59,12 @@ import { clipFileName, shareUrl, sharedPosition } from '../../lib/share';
 import { labelName } from '../../lib/labels';
 import { wallTime } from '../../lib/vod';
 import { apiErrorMessage } from '../../lib/api-errors';
-import { formatDuration as formatIntlDuration, formatMoment as formatIntlMoment, t } from '../../i18n';
+import {
+    formatDuration as formatIntlDuration,
+    formatFriendlyMoment,
+    formatMoment as formatIntlMoment,
+    t,
+} from '../../i18n';
 
 import EventMeta from './EventMeta';
 import {
@@ -104,6 +111,22 @@ const ACTION =
     'bg-surface-raised px-2.5 text-xs font-medium whitespace-nowrap text-fg transition-colors ' +
     'hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ' +
     'focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
+
+const ACTION_BIG =
+    'flex min-h-16 flex-col items-center justify-center gap-1 rounded-panel border border-line bg-surface ' +
+    'px-2 text-sm font-medium text-fg transition-colors hover:bg-surface-raised ' +
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+
+const STEP =
+    'inline-flex h-12 items-center justify-center gap-1 rounded-panel border border-line-strong ' +
+    'bg-surface-raised px-3 text-base font-medium text-fg transition-colors hover:bg-surface-overlay ' +
+    'disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none ' +
+    'focus-visible:ring-2 focus-visible:ring-accent';
+
+const FOLD = 'group rounded-panel border border-line bg-surface';
+const FOLD_SUMMARY =
+    'flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 text-base ' +
+    'font-medium text-fg marker:hidden';
 
 function formatMoment(epoch: number | null): string {
     return epoch === null ? t('time.inProgress') : formatIntlMoment(epoch);
@@ -883,6 +906,24 @@ export default function Show(props: ShowProps) {
         return Math.floor(shown().start_time);
     };
 
+    /** On a phone the native share sheet is the share button; elsewhere it copies the link. */
+    const shareEvent = async () => {
+        const url = new URL(shareUrl(currentId(), sharePosition()), window.location.origin).toString();
+
+        if (typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+            try {
+                await navigator.share({ url, title: labelName(shown().label) });
+                return;
+            } catch (failure) {
+                if (failure instanceof DOMException && failure.name === 'AbortError') {
+                    return;
+                }
+            }
+        }
+
+        await copyLink();
+    };
+
     const copyLink = async () => {
         try {
             const url = new URL(shareUrl(currentId(), sharePosition()), window.location.origin);
@@ -1043,38 +1084,32 @@ export default function Show(props: ShowProps) {
     return (
         <AppLayout>
             <section class="space-y-4">
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="space-y-2">
                     <Link
                         href="/events"
-                        class="inline-flex min-h-11 items-center rounded-control border border-line-strong bg-surface-raised px-4 text-base text-fg hover:bg-surface-overlay"
+                        class="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-base text-fg-muted hover:text-fg"
                     >
-                        {t('show.backToEvents')}
+                        <Icon name="chevronLeft" class="size-5" />
+                        {t('nav.events')}
                     </Link>
 
-                    <h1 class="text-2xl font-semibold tracking-tight text-fg">{labelName(shown().label)}</h1>
-                    <Badge tone="neutral">{props.event.camera}</Badge>
-                    <When when={shown().end_time === null}>
-                        <Badge tone="warning">{t('show.inProgress')}</Badge>
-                    </When>
-                    <When when={props.event.false_positive}>
-                        <Badge tone="danger">{t('show.falsePositive')}</Badge>
-                    </When>
-                    <span class="text-sm text-fg-muted">
-                        {formatMoment(shown().start_time)} · {formatMoment(shown().end_time)}
-                    </span>
-
-                    <When when={position()}>
-                        {(at) => (
-                            <span class="text-xs text-fg-subtle">
-                                {t('show.position', { index: at().index, total: at().total })}
-                            </span>
-                        )}
-                    </When>
-
-                    {/* The player's own previous/next buttons carry this on a phone. */}
-                    <div class="ml-auto hidden flex-wrap items-center gap-2 md:flex">
-                        <NeighborLink direction="prev" neighbor={props.neighbors.prev} />
-                        <NeighborLink direction="next" neighbor={props.neighbors.next} />
+                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <h1 class="text-2xl font-semibold tracking-tight text-fg">
+                            {labelName(shown().label)}
+                        </h1>
+                        <p class="text-base text-fg-muted">
+                            {formatFriendlyMoment(shown().start_time)} · {props.event.camera}
+                            <When when={shown().end_time !== null}>
+                                {' · '}
+                                {formatDuration((shown().end_time ?? shown().start_time) - shown().start_time)}
+                            </When>
+                        </p>
+                        <When when={shown().end_time === null}>
+                            <Badge tone="warning">{t('show.inProgress')}</Badge>
+                        </When>
+                        <When when={props.event.false_positive}>
+                            <Badge tone="danger">{t('show.falsePositive')}</Badge>
+                        </When>
                     </div>
                 </div>
 
@@ -1140,38 +1175,41 @@ export default function Show(props: ShowProps) {
                                                                 );
                                                             }
                                                         }}
-                                                    />
+                                                    >
+                                                        <Scrubber
+                                                            video={video()}
+                                                            clips={loaded().clips}
+                                                            camera={data().camera}
+                                                            markers={data().markers}
+                                                        />
+                                                    </HlsPlayer>
 
-                                                    <Scrubber
-                                                        class="rounded-panel border border-line bg-surface px-3 py-2"
-                                                        video={video()}
-                                                        clips={loaded().clips}
-                                                        camera={data().camera}
-                                                        markers={data().markers}
-                                                    />
-
-                                                    <div class="flex flex-wrap items-center gap-2">
-                                                        <Button
-                                                            variant="secondary"
-                                                            class="flex-1"
+                                                    <div class="grid grid-cols-2 gap-2">
+                                                        <button
+                                                            type="button"
+                                                            class={STEP}
                                                             disabled={
                                                                 switchDisabled(prevPlan()) || switching()
                                                             }
                                                             onClick={() => void go(-1)}
                                                         >
-                                                            {t('show.prevEvent')}
-                                                        </Button>
-                                                        <Button
-                                                            variant="secondary"
-                                                            class="flex-1"
+                                                            <Icon name="chevronLeft" class="size-5" />
+                                                            {t('show.earlier')}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            class={STEP}
                                                             disabled={
                                                                 switchDisabled(nextPlan()) || switching()
                                                             }
                                                             onClick={() => void go(1)}
                                                         >
-                                                            {t('show.nextEvent')}
-                                                        </Button>
+                                                            {t('show.later')}
+                                                            <Icon name="chevronRight" class="size-5" />
+                                                        </button>
+                                                    </div>
 
+                                                    <div class="flex flex-wrap items-center gap-2">
                                                         <When when={switching()}>
                                                             <span class="text-xs text-fg-subtle" role="status">
                                                                 {t('show.loadingRange')}
@@ -1323,89 +1361,77 @@ export default function Show(props: ShowProps) {
                             </div>
                         </When>
 
-                        <section class="rounded-panel border border-line bg-surface p-4">
-                            <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
-                                {t('show.metadata')}
-                            </h2>
-                            <EventMeta event={props.event} />
-                        </section>
+                        {/* The three things a family member does after watching. */}
+                        <div class="grid grid-cols-3 gap-2" role="group" aria-label={t('show.actions')}>
+                            <button type="button" class={ACTION_BIG} onClick={() => void shareEvent()}>
+                                <Icon name={copyState() === 'copied' ? 'check' : 'share'} />
+                                {copyState() === 'copied' ? t('show.shared') : t('show.share')}
+                            </button>
 
-                        <section class="space-y-2 rounded-panel border border-line bg-surface p-4">
-                            <h2 class="text-2xs tracking-[0.18em] text-fg-subtle uppercase">
-                                {t('show.actions')}
-                            </h2>
+                            <When
+                                when={props.event.has_clip ? props.playback?.clipUrl : null}
+                                fallback={
+                                    <span class={cx(ACTION_BIG, 'pointer-events-none opacity-40')} aria-disabled="true">
+                                        <Icon name="download" />
+                                        {t('show.download')}
+                                    </span>
+                                }
+                            >
+                                {(clip) => (
+                                    <a
+                                        href={clip()}
+                                        download={clipFileName(props.event.camera, props.event.start_time)}
+                                        title={t('show.downloadClip.title')}
+                                        class={ACTION_BIG}
+                                    >
+                                        <Icon name="download" />
+                                        {t('show.download')}
+                                    </a>
+                                )}
+                            </When>
 
-                            <div class="flex flex-wrap gap-2">
-                                <Link href={timelineUrl(props.event.camera, props.event.start_time, props.event.id)} class={ACTION}>
-                                    {t('show.openInTimeline')}
-                                </Link>
+                            <Link
+                                href={timelineUrl(props.event.camera, props.event.start_time, props.event.id)}
+                                class={ACTION_BIG}
+                            >
+                                <Icon name="timeline" />
+                                {t('show.timeline')}
+                            </Link>
+                        </div>
 
-                                <When
-                                    when={props.event.has_clip ? props.playback?.clipUrl : null}
-                                    fallback={
-                                        <span class="text-xs text-fg-subtle">
-                                            {t('show.noClipLink')}
-                                        </span>
-                                    }
-                                >
-                                    {(clip) => (
-                                        <a
-                                            href={clip()}
-                                            download={clipFileName(
-                                                props.event.camera,
-                                                props.event.start_time,
-                                            )}
-                                            title={t('show.downloadClip.title')}
-                                            class={ACTION}
-                                        >
-                                            {t('show.downloadClip')}
-                                        </a>
-                                    )}
-                                </When>
+                        <p class="text-sm text-fg-muted empty:hidden" role="status">
+                            <When when={copyState() === 'failed'}>{t('show.copyFailed')}</When>
+                        </p>
 
-                                <a
-                                    href={`/api/events/${encodeURIComponent(props.event.id)}/export`}
-                                    download=""
-                                    title={t('show.exportJson.title')}
-                                    class={ACTION}
-                                >
-                                    {t('show.exportJson')}
-                                </a>
-
-                                <Button variant="secondary" size="sm" onClick={() => void copyLink()}>
-                                    {t('show.copyLink')}
-                                </Button>
-
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    disabled
-                                    title={t('show.favourite.title')}
-                                >
-                                    {t('show.favourite')}
-                                </Button>
+                        <details class={FOLD}>
+                            <summary class={FOLD_SUMMARY}>
+                                {t('show.details')}
+                                <span aria-hidden="true" class="transition-transform group-open:rotate-90">›</span>
+                            </summary>
+                            <div class="space-y-4 border-t border-line p-4">
+                                <EventMeta event={props.event} />
+                                <div class="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+                                    <a
+                                        href={`/api/events/${encodeURIComponent(props.event.id)}/export`}
+                                        download=""
+                                        title={t('show.exportJson.title')}
+                                        class={ACTION}
+                                    >
+                                        {t('show.exportJson')}
+                                    </a>
+                                    <p class="text-sm text-fg-subtle">{t('show.exportJson.detail')}</p>
+                                </div>
                             </div>
+                        </details>
 
-                            <p class="text-2xs text-fg-subtle">
-                                <When when={copyState() === 'copied'}>
-                                    {t('show.copied')}
-                                </When>
-                                <When when={copyState() === 'failed'}>
-                                    {t('show.copyFailed')}
-                                </When>
-                            </p>
-
-                            <p class="text-2xs text-fg-subtle">
-                                {t('show.downloadClip.detail')}
-                            </p>
-
-                            <p class="text-2xs text-fg-subtle">
-                                {t('show.exportJson.detail')}
-                            </p>
-                        </section>
-
-                        <section class="rounded-panel border border-line bg-surface p-4">
-                            <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
+                        <details class={FOLD} open={attachedTags().length > 0 || notes().length > 0}>
+                            <summary class={FOLD_SUMMARY}>
+                                {t('show.notesAndTags')}
+                                <span aria-hidden="true" class="transition-transform group-open:rotate-90">›</span>
+                            </summary>
+                            <div class="space-y-4 border-t border-line p-4">
+                        <section>
+                            <h2 class="mb-3 text-sm font-semibold text-fg">
                                 {t('show.tags.title')}
                             </h2>
 
@@ -1517,8 +1543,8 @@ export default function Show(props: ShowProps) {
                             </p>
                         </section>
 
-                        <section class="rounded-panel border border-line bg-surface p-4">
-                            <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
+                        <section class="border-t border-line pt-4">
+                            <h2 class="mb-3 text-sm font-semibold text-fg">
                                 {t('show.notes.title')}
                             </h2>
 
@@ -1593,8 +1619,10 @@ export default function Show(props: ShowProps) {
                                 {t('show.notes.detail')}
                             </p>
                         </section>
+                            </div>
+                        </details>
 
-                        <p class="text-2xs text-fg-subtle">
+                        <p class="hidden text-xs text-fg-subtle lg:block">
                             {t('show.pageKeys')}
                         </p>
                     </aside>

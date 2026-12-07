@@ -1,23 +1,21 @@
 import { router } from 'inertia-adapter-solid';
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createMemo, createUniqueId, onMount } from 'solid-js';
 
-import Badge from '../../components/ui/Badge';
+import Icon from '../../components/player/icons';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
-import Select from '../../components/ui/Select';
-import { labelColor, labelDisplayName } from '../../lib/labels';
+import LabelIcon from '../../components/ui/LabelIcon';
+import { labelColor, labelName } from '../../lib/labels';
 import { t } from '../../i18n';
 
 import {
+    HOUR_SECONDS,
     eventUrl,
     formatClock,
     formatDay,
     formatDuration,
     formatHour,
-    formatHourNumber,
-    hourAt,
-    hourHasRecording,
-    hourStarts,
+    hourRows,
     latestDay,
     markerBox,
     markerDuration,
@@ -25,13 +23,12 @@ import {
     neighborDay,
     segmentBox,
     timelineUrl,
-    timelineWindow,
     type Box,
     type Coverage,
     type Gap,
     type Marker,
     type Span,
-    type Zoom,
+    type Window,
 } from './timeline';
 
 export type TimelineCamera = {
@@ -50,216 +47,277 @@ export type TimelinePageProps = {
     error: string | null;
 };
 
-const LABEL = 'text-2xs font-medium tracking-[0.14em] text-fg-muted uppercase';
-const FIELD = 'space-y-1.5';
+const ROUND_BUTTON =
+    'grid size-12 shrink-0 place-items-center rounded-full border border-line-strong bg-surface-raised ' +
+    'text-fg transition-colors hover:bg-surface-overlay disabled:pointer-events-none disabled:opacity-35 ' +
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
-function boxStyle(box: Box): Record<string, string> {
-    return { left: `${box.left}%`, width: `${box.width}%` };
+function localIsoDay(date: Date): string {
+    const pad = (value: number) => String(value).padStart(2, '0');
+
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-export default function TimelineView(props: TimelinePageProps) {
-    const [zoom, setZoom] = createSignal<Zoom>({ level: 'day' });
-    const [hovered, setHovered] = createSignal<Marker | null>(null);
+/** "Azi", "Ieri", or the full date: a day is something people name, not an ISO string. */
+function dayName(day: string, startEpoch: number): string {
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
 
-    let dayKey = `${props.camera}|${props.day}`;
+    if (day === localIsoDay(now)) {
+        return t('time.today');
+    }
 
-    // A new day (or camera) is a new window; the hour zoom of the previous day is meaningless.
-    createEffect(() => {
-        const key = `${props.camera}|${props.day}`;
+    if (day === localIsoDay(yesterday)) {
+        return t('time.yesterday');
+    }
 
-        if (key !== dayKey) {
-            dayKey = key;
-            setZoom({ level: 'day' });
-        }
-    });
+    return formatDay(startEpoch);
+}
 
-    const range = () => props.coverage.range;
-    const view = createMemo(() => timelineWindow(range(), zoom()));
+function pct(value: number): string {
+    return `${value}%`;
+}
+
+/** Recording and gap bars over one window, drawn as SVG so they scale with their container. */
+function CoverageBar(props: {
+    window: Window;
+    spans: readonly Span[];
+    gaps: readonly Gap[];
+    markers: readonly Marker[];
+    height: number;
+    markerHeight?: number;
+}) {
     const spans = createMemo(() =>
-        props.coverage.spans
-            .map((span) => ({ span, box: segmentBox(span.start_time, span.end_time, view()) }))
+        props.spans
+            .map((span) => ({ span, box: segmentBox(span.start_time, span.end_time, props.window) }))
             .filter((entry): entry is { span: Span; box: Box } => entry.box !== null),
     );
     const gaps = createMemo(() =>
-        props.coverage.unavailable
-            .map((gap) => ({ gap, box: segmentBox(gap.start_time, gap.end_time, view()) }))
+        props.gaps
+            .map((gap) => ({ gap, box: segmentBox(gap.start_time, gap.end_time, props.window) }))
             .filter((entry): entry is { gap: Gap; box: Box } => entry.box !== null),
     );
-    const markers = createMemo(() =>
+    const ticks = createMemo(() =>
         props.markers
-            .map((marker) => ({ marker, box: markerBox(marker, view()) }))
+            .map((marker) => ({ marker, box: markerBox(marker, props.window) }))
             .filter((entry): entry is { marker: Marker; box: Box } => entry.box !== null),
     );
-    const hasRecordings = () => props.coverage.spans.length > 0;
-    const hours = createMemo(() => hourStarts(range()));
 
-    const selected = createMemo(
-        () => props.markers.find((marker) => marker.id === props.selectedEvent) ?? null,
+    const hatch = `hatch-${createUniqueId()}`;
+
+    return (
+        <svg
+            class="block w-full overflow-hidden rounded-[6px] bg-surface-raised"
+            height={props.height}
+            aria-hidden="true"
+        >
+            <defs>
+                <pattern id={hatch}width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <path d="M0 0v6" stroke="var(--color-line-strong)" stroke-width="1.5" />
+                </pattern>
+            </defs>
+
+            <For each={gaps()}>
+                {(entry) => (
+                    <rect
+                        data-gap={`${entry.gap.start_time}-${entry.gap.end_time}`}
+                        x={pct(entry.box.left)}
+                        width={pct(entry.box.width)}
+                        height="100%"
+                        fill={`url(#${hatch})`}
+                    />
+                )}
+            </For>
+
+            <For each={spans()}>
+                {(entry) => (
+                    <rect
+                        data-span={`${entry.span.start_time}-${entry.span.end_time}`}
+                        x={pct(entry.box.left)}
+                        width={pct(entry.box.width)}
+                        height="100%"
+                        fill="var(--color-success)"
+                        fill-opacity="0.32"
+                    />
+                )}
+            </For>
+
+            <For each={ticks()}>
+                {(entry) => (
+                    <rect
+                        x={pct(entry.box.left)}
+                        width={pct(Math.max(entry.box.width, 0.6))}
+                        y={props.markerHeight === undefined ? 0 : props.height - props.markerHeight}
+                        height={props.markerHeight ?? props.height}
+                        rx="1"
+                        fill={labelColor(entry.marker.label)}
+                    />
+                )}
+            </For>
+        </svg>
     );
+}
 
-    const ticks = createMemo(() => {
-        const open = view();
-
-        return [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({
-            fraction,
-            epoch: open.start + fraction * (open.end - open.start),
-        }));
-    });
-
-    const go = (camera: string, day: string) => {
-        router.get(timelineUrl(camera, day), {}, { preserveState: true, preserveScroll: true });
-    };
+export default function TimelineView(props: TimelinePageProps) {
+    const range = () => props.coverage.range;
+    const hasRecordings = () => props.coverage.spans.length > 0;
+    const rows = createMemo(() => hourRows(range(), props.coverage.spans, props.markers));
 
     const previousDay = createMemo(() => neighborDay(props.recordingsSummary, props.day, -1));
     const nextDay = createMemo(() => neighborDay(props.recordingsSummary, props.day, 1));
     const newestDay = createMemo(() => latestDay(props.recordingsSummary));
 
-    const pickMarker = (marker: Marker) => {
-        router.visit(eventUrl(marker.id, marker.start_time));
+    const cameraName = (name: string) =>
+        props.cameras.find((option) => option.name === name)?.friendlyName ?? name;
+
+    const go = (camera: string, day: string) => {
+        router.get(timelineUrl(camera, day), {}, { preserveState: true, preserveScroll: true });
     };
 
-    const zoomToHourAt = (clientX: number, element: HTMLElement) => {
-        const rect = element.getBoundingClientRect();
+    const scrollToHour = (epoch: number) => {
+        const targets = Array.from(document.querySelectorAll<HTMLElement>('[data-hour-row]'));
 
-        if (rect.width <= 0) {
+        if (targets.length === 0) {
             return;
         }
 
-        const fraction = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
-        const open = view();
-        const epoch = open.start + fraction * (open.end - open.start);
+        let best = targets[0];
+        let distance = Number.POSITIVE_INFINITY;
 
-        setZoom({ level: 'hour', start: hourAt(range(), epoch) });
+        for (const target of targets) {
+            const hour = Number(target.dataset.hourRow);
+            const gap = Math.abs(hour + HOUR_SECONDS / 2 - epoch);
+
+            if (gap < distance) {
+                best = target;
+                distance = gap;
+            }
+        }
+
+        best.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     };
 
+    // A link from an event page lands on the hour that holds that event.
+    onMount(() => {
+        const wanted = props.selectedEvent;
+
+        if (!wanted) {
+            return;
+        }
+
+        const marker = props.markers.find((entry) => entry.id === wanted);
+
+        if (marker) {
+            queueMicrotask(() => scrollToHour(marker.start_time));
+        }
+    });
+
     return (
-        <section class="space-y-4">
-            <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <section class="space-y-5">
+            <header class="space-y-1">
                 <h1 class="text-2xl font-semibold tracking-tight text-fg">{t('timeline.title')}</h1>
-                <p class="text-sm text-fg-muted">
-                    {props.cameras.find((option) => option.name === props.camera)?.friendlyName ??
-                        props.camera}
-                    {' · '}
-                    {formatDay(range().start)}
-                </p>
-                <Badge tone={zoom().level === 'hour' ? 'accent' : 'neutral'}>
-                    {zoom().level === 'hour' ? t('timeline.hourView') : t('timeline.dayView')}
-                </Badge>
-                <Show when={props.markers.length > 0}>
-                    <span class="text-xs text-fg-muted">
-                        {t('timeline.events', { count: props.markers.length })}
-                    </span>
-                </Show>
+                <p class="text-base text-fg-muted">{t('timeline.subtitle')}</p>
             </header>
 
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div class={FIELD}>
-                    <label class={LABEL} for="timeline-camera">
-                        {t('timeline.camera')}
-                    </label>
-                    <Select
-                        id="timeline-camera"
-                        value={props.camera}
-                        onChange={(event) => go(event.currentTarget.value, props.day)}
+            <div
+                class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0"
+                role="group"
+                aria-label={t('timeline.cameras')}
+            >
+                <For each={props.cameras}>
+                    {(camera) => {
+                        const active = () => camera.name === props.camera;
+
+                        return (
+                            <button
+                                type="button"
+                                class="inline-flex h-12 shrink-0 items-center gap-2 rounded-full border px-4 text-base font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                classList={{
+                                    'border-accent bg-accent text-accent-fg': active(),
+                                    'border-line-strong bg-surface-raised text-fg hover:bg-surface-overlay':
+                                        !active(),
+                                }}
+                                aria-pressed={active()}
+                                onClick={() => go(camera.name, props.day)}
+                            >
+                                <Icon name="camera" class="size-5" />
+                                {camera.friendlyName ?? camera.name}
+                            </button>
+                        );
+                    }}
+                </For>
+            </div>
+
+            <div class="flex items-center gap-2" role="group" aria-label={t('timeline.day')}>
+                <button
+                    type="button"
+                    class={ROUND_BUTTON}
+                    aria-label={t('timeline.previousDay')}
+                    disabled={previousDay() === null}
+                    onClick={() => {
+                        const day = previousDay();
+
+                        if (day) {
+                            go(props.camera, day);
+                        }
+                    }}
+                >
+                    <Icon name="chevronLeft" />
+                </button>
+
+                {/* The native picker sits invisibly over the label, so tapping the day opens it. */}
+                <div class="relative flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-4">
+                    <Icon name="calendar" class="size-5 shrink-0 text-fg-muted" />
+                    <span class="truncate text-lg font-semibold text-fg">
+                        {dayName(props.day, range().start)}
+                    </span>
+                    <Show when={dayName(props.day, range().start) === t('time.today') || dayName(props.day, range().start) === t('time.yesterday')}>
+                        <span class="hidden truncate text-base text-fg-muted sm:inline">
+                            {formatDay(range().start)}
+                        </span>
+                    </Show>
+                    <select
+                        class="absolute inset-0 size-full cursor-pointer opacity-0"
+                        aria-label={t('timeline.dayWithRecordings')}
+                        value={props.day}
+                        onChange={(event) => go(props.camera, event.currentTarget.value)}
                     >
-                        <For each={props.cameras}>
-                            {(camera) => (
-                                <option value={camera.name}>
-                                    {camera.friendlyName ?? camera.name}
+                        <Show when={!props.recordingsSummary.includes(props.day)}>
+                            <option value={props.day} selected={true}>
+                                {props.day}
+                            </option>
+                        </Show>
+                        <For each={[...props.recordingsSummary].sort().reverse()}>
+                            {(day) => (
+                                <option value={day} selected={day === props.day}>
+                                    {day}
                                 </option>
                             )}
                         </For>
-                    </Select>
+                    </select>
                 </div>
 
-                <div class={`${FIELD} sm:col-span-1 lg:col-span-2`}>
-                    <span class={LABEL} id="timeline-day-label">
-                        {t('timeline.day')}
-                    </span>
-                    <div class="flex items-center gap-1.5" role="group" aria-labelledby="timeline-day-label">
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            aria-label={t('timeline.previousDay')}
-                            disabled={previousDay() === null}
-                            onClick={() => {
-                                const day = previousDay();
+                <button
+                    type="button"
+                    class={ROUND_BUTTON}
+                    aria-label={t('timeline.nextDay')}
+                    disabled={nextDay() === null}
+                    onClick={() => {
+                        const day = nextDay();
 
-                                if (day) {
-                                    go(props.camera, day);
-                                }
-                            }}
-                        >
-                            ◀
-                        </Button>
-                        <Select
-                            aria-label={t('timeline.dayWithRecordings')}
-                            value={props.day}
-                            onChange={(event) => go(props.camera, event.currentTarget.value)}
-                        >
-                            <Show when={!props.recordingsSummary.includes(props.day)}>
-                                <option value={props.day} selected={true}>{props.day}</option>
-                            </Show>
-                            <For each={[...props.recordingsSummary].sort().reverse()}>
-                                {(day) => <option value={day} selected={day === props.day}>{day}</option>}
-                            </For>
-                        </Select>
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            aria-label={t('timeline.nextDay')}
-                            disabled={nextDay() === null}
-                            onClick={() => {
-                                const day = nextDay();
-
-                                if (day) {
-                                    go(props.camera, day);
-                                }
-                            }}
-                        >
-                            ▶
-                        </Button>
-                    </div>
-                </div>
-
-                <div class={FIELD}>
-                    <span class={LABEL} id="timeline-zoom-label">
-                        {t('timeline.zoom')}
-                    </span>
-                    <div class="flex gap-1.5" role="group" aria-labelledby="timeline-zoom-label">
-                        <Button
-                            size="sm"
-                            variant={zoom().level === 'day' ? 'primary' : 'secondary'}
-                            aria-pressed={zoom().level === 'day'}
-                            onClick={() => setZoom({ level: 'day' })}
-                        >
-                            {t('timeline.day')}
-                        </Button>
-                        <Button
-                            size="sm"
-                            variant={zoom().level === 'hour' ? 'primary' : 'secondary'}
-                            aria-pressed={zoom().level === 'hour'}
-                            onClick={() =>
-                                setZoom({
-                                    level: 'hour',
-                                    start: (() => {
-                                        const current = zoom();
-
-                                        return current.level === 'hour' ? current.start : range().start;
-                                    })(),
-                                })
-                            }
-                        >
-                            {t('timeline.hour')}
-                        </Button>
-                    </div>
-                </div>
+                        if (day) {
+                            go(props.camera, day);
+                        }
+                    }}
+                >
+                    <Icon name="chevronRight" />
+                </button>
             </div>
 
             <Show when={props.error}>
                 {(detail) => (
                     <p
-                        class="rounded-control border border-warning/40 bg-warning/8 px-3 py-2 text-xs text-fg-muted"
+                        class="rounded-control border border-warning/40 bg-warning/8 px-3 py-2 text-sm text-fg-muted"
                         role="status"
                     >
                         {t('timeline.nvrError', { detail: detail() })}
@@ -269,173 +327,148 @@ export default function TimelineView(props: TimelinePageProps) {
 
             <Show when={hasRecordings()}>
                 <div class="space-y-2">
-                    <div class="relative h-5" aria-hidden="true">
-                        <For each={ticks()}>
-                            {(tick) => (
-                                <span
-                                    class="absolute top-0 text-2xs text-fg-muted"
-                                    style={{
-                                        left: `${tick.fraction * 100}%`,
-                                        transform:
-                                            tick.fraction === 0
-                                                ? 'none'
-                                                : tick.fraction === 1
-                                                  ? 'translateX(-100%)'
-                                                  : 'translateX(-50%)',
-                                    }}
-                                >
-                                    {formatClock(tick.epoch)}
-                                </span>
-                            )}
-                        </For>
+                    <div class="flex items-baseline justify-between gap-3">
+                        <p class="text-base font-medium text-fg" role="status">
+                            <Show when={props.markers.length > 0} fallback={t('timeline.noEventsDay')}>
+                                {t('timeline.events', { count: props.markers.length })}
+                            </Show>
+                        </p>
                     </div>
 
                     <div
                         role="group"
                         aria-label={t('timeline.track', { camera: props.camera, day: props.day })}
-                        class="relative h-32 cursor-zoom-in overflow-hidden rounded-panel border border-line bg-surface"
-                        onClick={(event) =>
-                            zoomToHourAt(event.clientX, event.currentTarget)
-                        }
+                        class="cursor-pointer"
+                        onClick={(event) => {
+                            const rect = event.currentTarget.getBoundingClientRect();
+
+                            if (rect.width <= 0) {
+                                return;
+                            }
+
+                            const fraction = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
+
+                            scrollToHour(range().start + fraction * (range().end - range().start));
+                        }}
                     >
-                        <For each={gaps()}>
-                            {(entry) => (
-                                <div
-                                    class="absolute inset-y-0 border-x border-line-strong/60"
-                                    data-gap={`${entry.gap.start_time}-${entry.gap.end_time}`}
-                                    style={{
-                                        ...boxStyle(entry.box),
-                                        'background-image':
-                                            'repeating-linear-gradient(45deg, var(--color-line-strong) 0 1px, transparent 1px 7px)',
-                                    }}
-                                />
-                            )}
-                        </For>
-
-                        <For each={spans()}>
-                            {(entry) => (
-                                <div
-                                    class="absolute inset-y-0 border-x border-success/40 bg-success/25"
-                                    data-span={`${entry.span.start_time}-${entry.span.end_time}`}
-                                    style={boxStyle(entry.box)}
-                                />
-                            )}
-                        </For>
-
-                        <For each={markers()}>
-                            {(entry) => (
-                                <button
-                                    type="button"
-                                    class="absolute top-2 bottom-2 min-w-[2px] rounded-[2px] border border-black/30 transition-opacity hover:opacity-100 focus-visible:opacity-100"
-                                    style={{
-                                        ...boxStyle(entry.box),
-                                        'background-color': labelColor(entry.marker.label),
-                                        opacity: 0.85,
-                                    }}
-                                    aria-label={markerTooltip(entry.marker)}
-                                    title={markerTooltip(entry.marker)}
-                                    data-marker={entry.marker.id}
-                                    onMouseEnter={() => setHovered(entry.marker)}
-                                    onMouseLeave={() => setHovered(null)}
-                                    onFocus={() => setHovered(entry.marker)}
-                                    onBlur={() => setHovered(null)}
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        pickMarker(entry.marker);
-                                    }}
-                                />
-                            )}
-                        </For>
+                        <CoverageBar
+                            window={range()}
+                            spans={props.coverage.spans}
+                            gaps={props.coverage.unavailable}
+                            markers={props.markers}
+                            height={36}
+                        />
+                        <div class="mt-1 flex justify-between text-xs text-fg-muted" aria-hidden="true">
+                            <span>00</span>
+                            <span>06</span>
+                            <span>12</span>
+                            <span>18</span>
+                            <span>24</span>
+                        </div>
                     </div>
-
-                    <div class="grid auto-cols-fr grid-flow-col gap-px" role="group" aria-label={t('timeline.hours')}>
-                        <For each={hours()}>
-                            {(hour, index) => {
-                                const active = () => {
-                                    const current = zoom();
-
-                                    return current.level === 'hour' && current.start === hour;
-                                };
-
-                                return (
-                                    <button
-                                        type="button"
-                                        class="relative h-8 border-b-2 text-2xs text-fg-muted transition-colors hover:bg-white/5"
-                                        classList={{
-                                            'border-success bg-success/15 text-fg': hourHasRecording(
-                                                props.coverage.spans,
-                                                hour,
-                                            ),
-                                            'border-transparent': !hourHasRecording(
-                                                props.coverage.spans,
-                                                hour,
-                                            ),
-                                            'outline outline-1 outline-accent':
-                                                active(),
-                                        }}
-                                        aria-label={t('timeline.showHour', { hour: formatHour(hour) })}
-                                        aria-pressed={active()}
-                                        title={formatHour(hour)}
-                                        data-hour={hour}
-                                        onClick={() => setZoom({ level: 'hour', start: hour })}
-                                    >
-                                        {index() % 3 === 0 ? formatHourNumber(hour) : ''}
-                                    </button>
-                                );
-                            }}
-                        </For>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-fg-muted">
-                        <span class="flex items-center gap-1">
-                            <span class="inline-block h-2 w-4 rounded-[1px] bg-success/40" />
-                            {t('timeline.recorded')}
-                        </span>
-                        <span class="flex items-center gap-1">
-                            <span
-                                class="inline-block h-2 w-4 rounded-[1px] border border-line-strong/60"
-                                style={{
-                                    'background-image':
-                                        'repeating-linear-gradient(45deg, var(--color-line-strong) 0 1px, transparent 1px 4px)',
-                                }}
-                            />
-                            {t('timeline.noRecording')}
-                        </span>
-                        <span class="flex items-center gap-1">
-                            <span class="inline-block h-2 w-4 rounded-[1px] bg-label-person" />
-                            {t('timeline.markerLegend')}
-                        </span>
-                        <span class="ml-auto">
-                            {t('timeline.trackHint')}
-                        </span>
-                    </div>
-
-                    <p class="min-h-4 font-mono text-2xs text-fg-muted" role="status" aria-live="polite">
-                        <Show when={hovered()} fallback={selected() ? markerTooltip(selected()!) : ''}>
-                            {(marker) => markerTooltip(marker())}
-                        </Show>
-                    </p>
+                    <p class="text-sm text-fg-subtle">{t('timeline.overview')}</p>
                 </div>
-            </Show>
 
-            <Show when={selected()}>
-                {(marker) => (
-                    <div class="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-surface/60 p-3">
-                        <Badge tone="neutral">{labelDisplayName(marker().label)}</Badge>
-                        <span class="text-sm text-fg">{formatClock(marker().start_time)}</span>
-                        <span class="text-xs text-fg-muted">
-                            {markerDuration(marker()) === null
-                                ? t('time.inProgress')
-                                : formatDuration(markerDuration(marker()) as number)}
-                        </span>
-                        <a
-                            class="ml-auto rounded-control border border-line-strong bg-surface-raised px-3 py-1.5 text-sm text-fg hover:bg-surface-overlay"
-                            href={eventUrl(marker().id, marker().start_time)}
-                        >
-                            {t('timeline.openInPlayer')} <span aria-hidden="true">→</span>
-                        </a>
-                    </div>
-                )}
+                <ol class="space-y-3">
+                    <For each={rows()}>
+                        {(row) =>
+                            row.kind === 'gap' ? (
+                                <li class="flex items-center gap-3 px-1 py-1 text-sm text-fg-subtle">
+                                    <Icon name="moon" class="size-5 shrink-0" />
+                                    {t('timeline.gapRow', {
+                                        from: formatHour(row.from),
+                                        to: formatHour(row.to),
+                                    })}
+                                </li>
+                            ) : (
+                                <li
+                                    class="scroll-mt-20 rounded-panel border border-line bg-surface p-3"
+                                    data-hour-row={row.hour}
+                                >
+                                    <div class="mb-2 flex items-center gap-3">
+                                        <h2 class="w-14 shrink-0 text-xl font-semibold tabular-nums text-fg">
+                                            {formatHour(row.hour)}
+                                        </h2>
+                                        <div class="min-w-0 flex-1" data-hour={row.hour}>
+                                            <CoverageBar
+                                                window={{ start: row.hour, end: row.hour + HOUR_SECONDS }}
+                                                spans={props.coverage.spans}
+                                                gaps={props.coverage.unavailable}
+                                                markers={row.markers}
+                                                height={12}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <Show
+                                        when={row.markers.length > 0}
+                                        fallback={
+                                            <p class="pl-[4.25rem] text-sm text-fg-subtle">
+                                                {t('timeline.quietHour')}
+                                            </p>
+                                        }
+                                    >
+                                        <ul
+                                            class="grid gap-2 sm:grid-cols-2"
+                                            aria-label={t('timeline.eventsInHour', { hour: formatHour(row.hour) })}
+                                        >
+                                            <For each={row.markers}>
+                                                {(marker) => {
+                                                    const duration = () => markerDuration(marker);
+                                                    const chosen = () => marker.id === props.selectedEvent;
+
+                                                    return (
+                                                        <li>
+                                                            <a
+                                                                href={eventUrl(marker.id, marker.start_time)}
+                                                                class="flex min-h-14 items-center gap-3 rounded-control border bg-surface-raised px-3 transition-colors hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                                                classList={{
+                                                                    'border-accent': chosen(),
+                                                                    'border-line': !chosen(),
+                                                                }}
+                                                                title={markerTooltip(marker)}
+                                                                aria-label={markerTooltip(marker)}
+                                                                data-marker={marker.id}
+                                                            >
+                                                                <span
+                                                                    class="grid size-10 shrink-0 place-items-center rounded-full"
+                                                                    style={{
+                                                                        color: labelColor(marker.label),
+                                                                        'background-color': `color-mix(in srgb, ${labelColor(marker.label)} 18%, transparent)`,
+                                                                    }}
+                                                                >
+                                                                    <LabelIcon label={marker.label} class="size-6" />
+                                                                </span>
+                                                                <span class="min-w-0 flex-1">
+                                                                    <span class="block truncate text-base font-medium text-fg">
+                                                                        {labelName(marker.label)}
+                                                                    </span>
+                                                                    <span class="block truncate text-sm text-fg-muted tabular-nums">
+                                                                        {formatClock(marker.start_time)}
+                                                                        {' · '}
+                                                                        {duration() === null
+                                                                            ? t('time.inProgress')
+                                                                            : formatDuration(duration() as number)}
+                                                                    </span>
+                                                                </span>
+                                                                <Icon
+                                                                    name="chevronRight"
+                                                                    class="size-5 shrink-0 text-fg-subtle"
+                                                                />
+                                                            </a>
+                                                        </li>
+                                                    );
+                                                }}
+                                            </For>
+                                        </ul>
+                                    </Show>
+                                </li>
+                            )
+                        }
+                    </For>
+                </ol>
+
+                <p class="sr-only">{cameraName(props.camera)}</p>
             </Show>
 
             <Show when={!hasRecordings()}>
@@ -450,11 +483,7 @@ export default function TimelineView(props: TimelinePageProps) {
                             action={
                                 <Show when={newestDay()}>
                                     {(day) => (
-                                        <Button
-                                            variant="secondary"
-                                            size="sm"
-                                            onClick={() => go(props.camera, day())}
-                                        >
+                                        <Button variant="secondary" onClick={() => go(props.camera, day())}>
                                             {t('timeline.goToDay', { day: day() })}
                                         </Button>
                                     )}
@@ -474,11 +503,7 @@ export default function TimelineView(props: TimelinePageProps) {
                         action={
                             <Show when={newestDay()}>
                                 {(day) => (
-                                    <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        onClick={() => go(props.camera, day())}
-                                    >
+                                    <Button variant="secondary" onClick={() => go(props.camera, day())}>
                                         {t('timeline.goToDay', { day: day() })}
                                     </Button>
                                 )}

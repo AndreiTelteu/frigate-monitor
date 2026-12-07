@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    CARD_ASPECT,
     CARD_INFO_HEIGHT,
     GRID_GAP,
     cellWidthFor,
@@ -30,7 +31,7 @@ describe('rowHeightFor', () => {
         // 1200 minus two gaps, split three ways.
         expect(cell).toBeCloseTo((1200 - 2 * GRID_GAP) / 3, 6);
         expect(rowHeightFor(width, columns)).toBe(
-            Math.round(cell * (9 / 16)) + CARD_INFO_HEIGHT + GRID_GAP,
+            Math.round(cell * CARD_ASPECT) + CARD_INFO_HEIGHT + GRID_GAP,
         );
     });
 

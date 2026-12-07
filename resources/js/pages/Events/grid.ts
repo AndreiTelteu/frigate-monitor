@@ -11,6 +11,12 @@ export const GRID_GAP = 6;
 /** The caption now overlays the thumbnail, so the strip below it is zero; kept so row maths stay explicit. */
 export const CARD_INFO_HEIGHT = 0;
 
+/**
+ * Card height over width. Portrait-leaning (4:5) so a standing person or a car fills the frame;
+ * the 16:9 snapshot is cropped to the centre with `object-cover`.
+ */
+export const CARD_ASPECT = 5 / 4;
+
 export function columnsForWidth(width: number): number {
     // Two per row from the smallest phone up: thumbnails carry the list, not captions.
     if (width < 900) {
@@ -27,7 +33,7 @@ export function cellWidthFor(width: number, columns: number): number {
 }
 
 export function rowHeightFor(width: number, columns: number): number {
-    return Math.round(cellWidthFor(width, columns) * (9 / 16)) + CARD_INFO_HEIGHT + GRID_GAP;
+    return Math.round(cellWidthFor(width, columns) * CARD_ASPECT) + CARD_INFO_HEIGHT + GRID_GAP;
 }
 
 export function rowCountFor(items: number, columns: number): number {
