@@ -1,0 +1,13 @@
+{
+  "id": "005",
+  "criteriaSatisfied": true,
+  "result": "src/frigate is now a typed, framework-free client: one pooled reqwest client (3s connect, 15s total, keep-alive), retry twice on 5xx and timeouts with exponential backoff and jitter and never on 4xx, a typed Error enum with is_transient(), serde models that preserve unknown fields, configurable bearer/cookie auth with sensitive headers and redacted Debug, and the version/events/event/event_context/coverage/vod_mapping/config/go2rtc_streams methods. 18 wiremock contract tests plus real captured fixtures from the live NVR; the spike page still renders 10 real events through the new client.",
+  "limitations": "coverage() is version-tolerant: the endpoint is absent on 0.18.4, so it probes once and returns Ok(None) with a cached supports_coverage() flag; deriving coverage from recording segments is PBI 014. event_context() is composed client-side because 0.18.4 has no context route. The client is held in a process-wide OnceLock because src/app.rs was out of scope; a real container singleton belongs to PBI 022. The PBI's own verification command filters by test name and runs zero tests, so cargo test --test frigate_client was used instead. config.json is a full capture containing LAN addresses (credentials already redacted upstream).",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "frigate_client"],
+    ["cargo", "test"],
+    ["cargo", "build", "--release"]
+  ]
+}
