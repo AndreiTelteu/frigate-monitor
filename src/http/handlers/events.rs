@@ -19,6 +19,7 @@ use serde::Serialize;
 
 use crate::frigate;
 use crate::http::handlers::event_feed::{EventItem, parse_filters};
+use crate::http::handlers::saved_views;
 use crate::models::event::{self, Event, Filters};
 use crate::models::{Camera, EventNote, Tag, User, tag};
 use crate::player::{self, EventRef, Range, playlist, ranges, timeline};
@@ -28,7 +29,7 @@ use crate::sync::state::{self, ServerSync};
 /// `GET /api/events/{id}/playback` uses, so both answer with the same ranges and markers.
 const REVIEW_WINDOW_SECONDS: f64 = 3.0 * 3600.0;
 
-pub async fn index(request: Request) -> laravel::Result<Page> {
+pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Page> {
     let (filters, filter_error) = match parse_filters(request.uri().query().unwrap_or_default()) {
         Ok(filters) => (filters, None),
         Err(details) => (Filters::default(), Some(ignored(details))),
@@ -54,6 +55,8 @@ pub async fn index(request: Request) -> laravel::Result<Page> {
     };
     let labels: Vec<String> = labels.into_iter().map(|entry| entry.label).collect();
     let server_status = server_status(feed_state.server_id);
+    let saved_views = saved_views::for_user(user.id).await?;
+    let csrf_token = request.session().map(|session| session.token()).unwrap_or_default();
 
     Ok(inertia::render(
         "Events/Index",
@@ -65,6 +68,8 @@ pub async fn index(request: Request) -> laravel::Result<Page> {
             counts,
             serverStatus => server_status,
             filterError => filter_error,
+            savedViews => saved_views,
+            csrfToken => csrf_token,
         },
     ))
 }

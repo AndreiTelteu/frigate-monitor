@@ -20,6 +20,7 @@ import {
     eventPageUrl,
     fetchEventPage,
     filtersKey,
+    filtersToQuery,
     hasActiveFilters,
     type EventCardData,
     type EventPage,
@@ -27,6 +28,7 @@ import {
     type EventFilters,
     type Sort,
 } from '../../lib/events';
+import { type SavedView } from '../../lib/views';
 import {
     mergeStreamEvents,
     useEventsStream,
@@ -81,6 +83,10 @@ function formatMoment(epoch: number): string {
 }
 
 export type EventsPageProps = EventPageProps & {
+    /** The caller's saved filter sets, loaded with the page. */
+    savedViews: SavedView[];
+    /** The web group's CSRF token, for the view dropdown's JSON writes. */
+    csrfToken: string;
     /** Test seam only: a fake `EventSource` instead of the browser's. Inertia never sends it. */
     streamSource?: EventSourceFactory | null;
 };
@@ -500,7 +506,7 @@ export default function Index(props: EventsPageProps) {
                 eventPageUrl(filtersFromDraft(next, props.filters)),
                 {},
                 {
-                    only: ['filters', 'firstPage', 'counts'],
+                    only: ['filters', 'firstPage', 'counts', 'filterError'],
                     preserveState: true,
                     replace: true,
                 },
@@ -609,6 +615,9 @@ export default function Index(props: EventsPageProps) {
                     labelCounts={props.counts.labels}
                     onChange={apply}
                     onReset={reset}
+                    savedViews={props.savedViews}
+                    query={filtersToQuery(filtersFromDraft(draft(), props.filters))}
+                    csrfToken={props.csrfToken}
                 />
 
                 <Show when={hoverPreview()}>

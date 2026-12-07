@@ -1,9 +1,22 @@
-import { For, Show } from 'solid-js';
+import { router } from 'inertia-adapter-solid';
+import { createSignal, For, Show } from 'solid-js';
 
 import Button from '../../components/ui/Button';
+import Dialog from '../../components/ui/Dialog';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import type { CameraOption, LabelCount, Sort } from '../../lib/events';
+import {
+    deleteView,
+    findView,
+    removeView,
+    saveView,
+    savedViewUrl,
+    updateView,
+    upsertView,
+    urlFilters,
+    type SavedView,
+} from '../../lib/views';
 
 import { isDraftEmpty, toggleCamera, type FilterDraft } from './filters';
 
@@ -14,6 +27,11 @@ export type FilterBarProps = {
     labelCounts: LabelCount[];
     onChange: (next: FilterDraft) => void;
     onReset: () => void;
+    /** The caller's saved views, loaded with the page. */
+    savedViews: SavedView[];
+    /** The query the current filter draft stands for; saving stores exactly what a visit would send. */
+    query: string;
+    csrfToken: string;
 };
 
 const LABEL = 'text-2xs font-medium tracking-[0.14em] text-fg-subtle uppercase';
@@ -33,13 +51,196 @@ function countFor(counts: LabelCount[], label: string): number | undefined {
 export default function FilterBar(props: FilterBarProps) {
     const patch = (values: Partial<FilterDraft>) => props.onChange({ ...props.draft, ...values });
 
+    const [views, setViews] = createSignal<SavedView[]>([...props.savedViews]);
+    const [selected, setSelected] = createSignal('');
+    const [editor, setEditor] = createSignal<'save' | 'rename' | null>(null);
+    const [name, setName] = createSignal('');
+    const [replaceTarget, setReplaceTarget] = createSignal<SavedView | null>(null);
+    const [pendingDelete, setPendingDelete] = createSignal<SavedView | null>(null);
+    const [notice, setNotice] = createSignal<string | null>(null);
+    const [busy, setBusy] = createSignal(false);
+
+    const selectedView = () => views().find((view) => String(view.id) === selected());
+
+    const applyView = (view: SavedView) => {
+        setSelected(String(view.id));
+        router.get(savedViewUrl(view), {}, {
+            only: ['filters', 'firstPage', 'counts', 'filterError'],
+            preserveState: true,
+            replace: true,
+        });
+    };
+
+    const openEditor = (mode: 'save' | 'rename') => {
+        setEditor(mode);
+        setName(mode === 'rename' ? (selectedView()?.name ?? '') : '');
+        setReplaceTarget(null);
+        setNotice(null);
+    };
+
+    const closeEditor = () => {
+        setEditor(null);
+        setReplaceTarget(null);
+        setNotice(null);
+    };
+
+    const submit = async (event: SubmitEvent) => {
+        event.preventDefault();
+
+        const value = name().trim();
+
+        if (!value) {
+            setNotice('A name is required.');
+            return;
+        }
+
+        const mode = editor();
+
+        setBusy(true);
+
+        try {
+            if (mode === 'rename') {
+                const view = selectedView();
+
+                if (!view) {
+                    return;
+                }
+
+                if (findView(views(), value, view.id)) {
+                    setNotice(`A view named “${value}” already exists.`);
+                    return;
+                }
+
+                const saved = await updateView(view.id, { name: value }, props.csrfToken);
+
+                setViews(upsertView(views(), saved));
+                setSelected(String(saved.id));
+            } else {
+                const existing = findView(views(), value);
+
+                if (existing && replaceTarget()?.id !== existing.id) {
+                    setReplaceTarget(existing);
+                    setNotice(
+                        `“${existing.name}” already exists. Replace its filters with the current ones?`,
+                    );
+                    return;
+                }
+
+                const saved = existing
+                    ? await updateView(
+                          existing.id,
+                          { name: value, filters: urlFilters(props.query) },
+                          props.csrfToken,
+                      )
+                    : await saveView(value, urlFilters(props.query), props.csrfToken);
+
+                setViews(upsertView(views(), saved));
+                setSelected(String(saved.id));
+            }
+
+            closeEditor();
+        } catch (failure) {
+            setNotice(failure instanceof Error ? failure.message : String(failure));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const confirmDelete = async () => {
+        const view = pendingDelete();
+
+        if (!view) {
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            await deleteView(view.id, props.csrfToken);
+            setViews(removeView(views(), view.id));
+
+            if (selected() === String(view.id)) {
+                setSelected('');
+            }
+
+            setPendingDelete(null);
+        } catch (failure) {
+            setNotice(failure instanceof Error ? failure.message : String(failure));
+        } finally {
+            setBusy(false);
+        }
+    };
+
     return (
-        <form
-            aria-label="Event filters"
-            class="space-y-4 rounded-panel border border-line bg-surface/60 p-4"
-            onSubmit={(event) => event.preventDefault()}
-        >
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <>
+            <form
+                aria-label="Event filters"
+                class="space-y-4 rounded-panel border border-line bg-surface/60 p-4"
+                onSubmit={(event) => event.preventDefault()}
+            >
+                <div class="flex flex-wrap items-end gap-3">
+                    <div class={`${FIELD} min-w-[14rem] flex-1`}>
+                        <label class={LABEL} for="events-saved-view">
+                            Saved view
+                        </label>
+                        <Select
+                            id="events-saved-view"
+                            value={selected()}
+                            onChange={(event) => {
+                                const view = views().find(
+                                    (entry) => String(entry.id) === event.currentTarget.value,
+                                );
+
+                                if (view) {
+                                    applyView(view);
+                                } else {
+                                    setSelected('');
+                                }
+                            }}
+                        >
+                            <option value="">Apply a saved view…</option>
+                            <For each={views()}>
+                                {(view) => <option value={String(view.id)}>{view.name}</option>}
+                            </For>
+                        </Select>
+                    </div>
+
+                    <Button variant="secondary" size="sm" onClick={() => openEditor('save')}>
+                        Save current view
+                    </Button>
+
+                    <Show when={selectedView()}>
+                        {(view) => (
+                            <>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => openEditor('rename')}
+                                >
+                                    Rename
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                        setNotice(null);
+                                        setPendingDelete(view());
+                                    }}
+                                >
+                                    Delete
+                                </Button>
+                            </>
+                        )}
+                    </Show>
+
+                    <Show when={notice() && editor() === null && pendingDelete() === null}>
+                        <p class="text-xs text-danger" role="status">
+                            {notice()}
+                        </p>
+                    </Show>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <fieldset class={`${FIELD} sm:col-span-2`}>
                     <legend class={LABEL}>Camera</legend>
                     <div class="flex flex-wrap gap-1.5">
@@ -254,5 +455,98 @@ export default function FilterBar(props: FilterBarProps) {
                 </Button>
             </div>
         </form>
+
+            <Dialog
+                open={editor() !== null}
+                title={editor() === 'rename' ? 'Rename saved view' : 'Save current view'}
+                description={
+                    editor() === 'rename'
+                        ? 'Only the name changes; the saved filters stay the same.'
+                        : 'The current URL filters are saved under this name.'
+                }
+                onClose={closeEditor}
+            >
+                <form class="space-y-3" onSubmit={submit}>
+                    <div class={FIELD}>
+                        <label class={LABEL} for="events-saved-view-name">
+                            Name
+                        </label>
+                        <Input
+                            id="events-saved-view-name"
+                            type="text"
+                            autocomplete="off"
+                            maxlength={80}
+                            autofocus
+                            value={name()}
+                            invalid={notice() !== null}
+                            onInput={(event) => {
+                                setName(event.currentTarget.value);
+                                setReplaceTarget(null);
+                                setNotice(null);
+                            }}
+                        />
+                    </div>
+
+                    <Show when={notice()}>
+                        {(message) => (
+                            <p class="text-xs text-danger" role="alert">
+                                {message()}
+                            </p>
+                        )}
+                    </Show>
+
+                    <div class="flex justify-end gap-2">
+                        <Button variant="secondary" size="sm" onClick={closeEditor}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" size="sm" disabled={busy()}>
+                            {replaceTarget()
+                                ? 'Replace'
+                                : editor() === 'rename'
+                                  ? 'Rename'
+                                  : 'Save'}
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+
+            <Dialog
+                open={pendingDelete() !== null}
+                title="Delete saved view"
+                description="Only the saved filters are removed. The events they point at are not touched."
+                onClose={() => {
+                    setPendingDelete(null);
+                    setNotice(null);
+                }}
+            >
+                <p class="text-sm text-fg">
+                    Delete “{pendingDelete()?.name}”?
+                </p>
+
+                <Show when={notice()}>
+                    {(message) => (
+                        <p class="mt-2 text-xs text-danger" role="alert">
+                            {message()}
+                        </p>
+                    )}
+                </Show>
+
+                <div class="mt-4 flex justify-end gap-2">
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                            setPendingDelete(null);
+                            setNotice(null);
+                        }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button variant="danger" size="sm" disabled={busy()} onClick={confirmDelete}>
+                        Delete
+                    </Button>
+                </div>
+            </Dialog>
+        </>
     );
 }

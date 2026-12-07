@@ -3,7 +3,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
-use crate::http::handlers::{api, auth, event_annotations, events, live, metrics, settings, timeline};
+use crate::http::handlers::{api, auth, event_annotations, events, live, metrics, saved_views, settings, timeline};
 
 pub fn routes(route: &mut Router) {
     route.get("/login", auth::show_login);
@@ -50,6 +50,13 @@ pub fn routes(route: &mut Router) {
         route.delete("/api/events/{event}/notes/{note}", event_annotations::notes::destroy);
         route.post("/api/events/{event}/tags", event_annotations::tags::store);
         route.delete("/api/events/{event}/tags/{tag}", event_annotations::tags::destroy);
+
+        // The view dropdown's own rows. Same web group and CSRF rules: the page writes them from
+        // the signed-in browser, and every row is scoped to that user.
+        route.get("/api/saved-views", saved_views::index);
+        route.post("/api/saved-views", saved_views::store);
+        route.put("/api/saved-views/{view}", saved_views::update);
+        route.delete("/api/saved-views/{view}", saved_views::destroy);
 
         // Off unless `METRICS_ENABLED=true`; see the handler for why it stays behind the login.
         route.get("/metrics", metrics::show);

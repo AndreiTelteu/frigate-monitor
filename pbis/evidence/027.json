@@ -1,0 +1,14 @@
+{
+  "id": "027",
+  "criteriaSatisfied": true,
+  "result": "Saved views store exactly the URL filter object, and the server rebuilds the query string and runs it through event_feed::parse_filters - the same parser the events page and the JSON API use - so a saved view cannot drift from the page it reproduces. Invalid values and unknown keys are rejected as filters.<name> inside the app's 422 envelope, since the object is a closed schema, and the response carries both the stored filters and a server-built query so the browser never re-implements the mapping. Four routes under the authenticated group provide list, create, rename/replace and delete, with names trimmed, required, at most 80 characters and unique per user. Every read and write filters by user_id, and another user's row is neither listed nor passed to the page and answers 404 on PUT/DELETE. Applying a view uses router.get with only filters, firstPage, counts and filterError, preserveState and replace, so back and forward keep working. Saving over an existing name asks to replace and PUTs onto that row.",
+  "limitations": "No Playwright spec exists in this repo, so the vitest test asserts the exact router.get call and the live smoke covers server status codes, but the dropdown and dialogs were not clicked through in a real browser. Name uniqueness is a check-then-insert in the handler: the table has no unique constraint on (user_id, name) and migrations were out of scope, so a concurrent race could create two rows with the same name. The saved_views id sequence advanced from the smoke, though every smoke row was deleted. Saving reads the live filter draft rather than the debounced URL, so a Save immediately after typing is accurate.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "saved_views"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"]
+  ]
+}

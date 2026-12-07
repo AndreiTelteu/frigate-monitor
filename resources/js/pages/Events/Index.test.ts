@@ -131,6 +131,8 @@ function pageProps(overrides: Partial<EventsPageProps> = {}): EventsPageProps {
         counts: { total: 3, labels: [] },
         serverStatus: { ok: true, lastSyncAt: 1_000, servers: [] },
         filterError: null,
+        savedViews: [],
+        csrfToken: 'token',
         ...overrides,
     };
 }
@@ -409,5 +411,32 @@ describe('Events/Index keyboard and ARIA', () => {
 
         expect(status.textContent).toBe('3 events loaded');
         expect(status.getAttribute('aria-live')).toBe('polite');
+    });
+});
+
+describe('Events/Index saved views', () => {
+    it('applies a chosen view as a URL visit that keeps the page state', () => {
+        mount({
+            savedViews: [
+                {
+                    id: 7,
+                    name: 'Night people',
+                    filters: { cameras: ['curte'], labels: ['person'] },
+                    query: 'cameras=curte&labels=person',
+                    createdAt: 1_700_000_000,
+                },
+            ],
+        });
+
+        const select = screen.getByLabelText('Saved view') as HTMLSelectElement;
+
+        fireEvent.change(select, { target: { value: '7' } });
+
+        expect(inertia.get).toHaveBeenCalledTimes(1);
+        expect(inertia.get).toHaveBeenCalledWith(
+            '/events?cameras=curte&labels=person',
+            {},
+            { only: ['filters', 'firstPage', 'counts', 'filterError'], preserveState: true, replace: true },
+        );
     });
 });
