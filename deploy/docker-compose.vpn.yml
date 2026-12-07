@@ -21,3 +21,7 @@ services:
       # Configul fără TLS, cel folosit și în dezvoltare: același prefix path-preserving
       # /frigate/ către frigate:5000, fără certificate de montat.
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      # Producția verifică 443, pentru că acolo ascultă TLS-ul ei. Aici nginx ascultă pe 80,
+      # deci un check pe 443 ar raporta veșnic „unhealthy" deși servește perfect.
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 80 || exit 1"]
