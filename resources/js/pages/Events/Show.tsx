@@ -1082,7 +1082,7 @@ export default function Show(props: ShowProps) {
     });
 
     return (
-        <AppLayout>
+        <AppLayout stickyHeader={false}>
             <section class="space-y-4">
                 <div class="space-y-2">
                     <Link
@@ -1116,7 +1116,7 @@ export default function Show(props: ShowProps) {
                 <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
                     {/* Sticky on a phone so the recording stays visible while the metadata scrolls. */}
                     <div
-                        class="sticky top-16 z-20 space-y-3 bg-canvas pb-1 lg:static lg:z-auto lg:bg-transparent lg:pb-0"
+                        class="contents lg:block lg:space-y-3"
                         data-player="true"
                     >
                         {/* A live event has no review playback yet; that is a state, not a failure. */}
@@ -1152,12 +1152,16 @@ export default function Show(props: ShowProps) {
                                         >
                                             {(loaded) => (
                                                 <div
-                                                    class="space-y-3"
+                                                    class="contents lg:block lg:space-y-3"
                                                     data-event-id={currentId()}
                                                     data-range-index={loaded().rangeIndex}
                                                     data-manifest-switches={manifestCount()}
                                                 >
+                                                    {/* Only the player pins to the top of a phone screen: it is a
+                                                        direct child of the page grid (its wrappers are `contents`),
+                                                        so it stays pinned for the whole page. */}
                                                     <HlsPlayer
+                                                        class="sticky top-0 z-20 shadow-[0_8px_16px_-8px_rgba(0,0,0,0.8)] lg:static lg:shadow-none"
                                                         src={loaded().hlsUrl}
                                                         startAt={loaded().startAt}
                                                         poster={posterUrl()}

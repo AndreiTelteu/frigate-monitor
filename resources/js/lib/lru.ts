@@ -35,6 +35,11 @@ export class LruCache<K, V> {
         return value;
     }
 
+    /** Read without refreshing recency: for scans that must not reorder the cache. */
+    peek(key: K): V | undefined {
+        return this.entries.get(key);
+    }
+
     has(key: K): boolean {
         return this.entries.has(key);
     }

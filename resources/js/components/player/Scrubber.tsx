@@ -33,6 +33,12 @@ export type ScrubberProps = {
 /** Below a hundredth of a frame the number on screen would not change anyway. */
 const POSITION_EPSILON = 1 / 120;
 
+/** How often a continuous drag may issue a request even without a pause. */
+const MAX_WAIT_MS = 450;
+
+/** Frames in the coarse strip that makes the preview box non-empty from the first touch. */
+const COARSE_FRAMES = 24;
+
 /** The preview box is a fixed 128×64 from the first paint, so a slow frame never shifts the page. */
 const PREVIEW_WIDTH = 128;
 
@@ -73,6 +79,8 @@ export default function Scrubber(props: ScrubberProps) {
     let debounce: ReturnType<typeof setTimeout> | undefined;
     let frame = 0;
     let lastShown = -1;
+    let lastRequest = Date.now();
+    let coarseRunning = false;
 
     onMount(() => {
         const tick = () => {
@@ -141,6 +149,36 @@ export default function Scrubber(props: ScrubberProps) {
 
                     void queue.get(props.camera, wall, 'idle').catch(() => undefined);
                 }
+
+                warmCoarse(total);
+            });
+        };
+
+        /**
+         * A coarse strip of frames across the whole manifest, one batch at a time. Each is a
+         * separate small JPEG (one ffmpeg run on the NVR, nothing is pre-generated or stored), so
+         * the batch is small and low-priority; a drag aborts what is still queued, and the next
+         * idle tick asks again for whatever is still missing.
+         */
+        const warmCoarse = (total: number) => {
+            if (coarseRunning || total <= 0) {
+                return;
+            }
+
+            coarseRunning = true;
+
+            const requests: Promise<unknown>[] = [];
+
+            for (let step = 0; step < COARSE_FRAMES; step += 1) {
+                const wall = wallTime(((step + 0.5) / COARSE_FRAMES) * total * 1000, props.clips);
+
+                if (isRecorded(props.clips, wall)) {
+                    requests.push(queue.get(props.camera, wall, 'idle').catch(() => undefined));
+                }
+            }
+
+            void Promise.all(requests).finally(() => {
+                coarseRunning = false;
             });
         };
 
@@ -182,8 +220,31 @@ export default function Scrubber(props: ScrubberProps) {
         }
 
         setPointer({ seconds, fraction: seconds / total });
+
+        // Never an empty box: the closest frame already in memory stands in until the exact one
+        // arrives. The idle prefetch below keeps a coarse set of frames across the whole manifest.
+        const near = queue.nearest(props.camera, wallTime(seconds * 1000, props.clips));
+
+        if (near) {
+            setPreview(near);
+        }
+
+        // A debounce alone never fires during a long continuous drag, so the box would stay on the
+        // stand-in. Past `MAX_WAIT_MS` since the last request, one goes out even while moving.
+        const waited = Date.now() - lastRequest;
+
         clearTimeout(debounce);
-        debounce = setTimeout(() => void loadPreview(seconds), THUMBNAIL_DEBOUNCE_MS);
+
+        if (waited >= MAX_WAIT_MS) {
+            lastRequest = Date.now();
+            void loadPreview(seconds);
+            return;
+        }
+
+        debounce = setTimeout(() => {
+            lastRequest = Date.now();
+            void loadPreview(seconds);
+        }, THUMBNAIL_DEBOUNCE_MS);
     };
 
     const loadPreview = async (seconds: number) => {

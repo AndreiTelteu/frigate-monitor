@@ -792,7 +792,7 @@ function QuickFilters(props: { draft: FilterDraft; onChange: (next: FilterDraft)
         <div
             role="group"
             aria-label={t('events.filter.dayGroup')}
-            class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+            class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
         >
             <button
                 type="button"

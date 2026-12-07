@@ -102,6 +102,13 @@
         min-height: 100%;
     }
 
+    /* The root paints the area behind the fixed tab bar and any overscroll: without its own
+       background a sub-pixel gap at the bottom edge shows the browser's white. */
+    html {
+        background-color: var(--color-canvas);
+        color-scheme: dark;
+    }
+
     body {
         background-color: var(--color-canvas);
         color: var(--color-fg);
@@ -138,10 +145,14 @@
         outline-offset: 2px;
     }
 
-    @supports (scrollbar-width: thin) {
-        * {
-            scrollbar-width: thin;
-            scrollbar-color: var(--color-line-strong) transparent;
+    /* Themed scrollbars are for mouse users only. On a phone, `scrollbar-width` switches Chrome
+       from the invisible overlay bar to a permanent classic one. */
+    @media (hover: hover) and (pointer: fine) {
+        @supports (scrollbar-width: thin) {
+            * {
+                scrollbar-width: thin;
+                scrollbar-color: var(--color-line-strong) transparent;
+            }
         }
     }
 }

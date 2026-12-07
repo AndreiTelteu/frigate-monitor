@@ -224,6 +224,20 @@ describe('formatClock', () => {
 });
 
 describe('ThumbnailQueue', () => {
+    it('hands back the closest cached frame of the same camera', async () => {
+        const loader = vi.fn(async () => new Blob(['x']));
+        const queue = new ThumbnailQueue({ loader });
+
+        expect(queue.nearest('curte', 1_050)).toBeNull();
+
+        const near = await queue.get('curte', 1_040, 'current');
+        await queue.get('curte', 1_100, 'current');
+        await queue.get('other', 1_051, 'current');
+
+        expect(queue.nearest('curte', 1_050)).toBe(near);
+        expect(queue.nearest('missing', 1_050)).toBeNull();
+    });
+
     it('never runs more than two requests at once and drains the rest', async () => {
         const { loader, calls } = manualLoader();
         const queue = new ThumbnailQueue({ loader });

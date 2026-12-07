@@ -346,6 +346,40 @@ export class ThumbnailQueue {
         });
     }
 
+    /**
+     * The cached frame closest to `ts`, real frames first. A drag shows it at once while the exact
+     * second is still being fetched, so the preview box is never an empty black rectangle.
+     */
+    nearest(camera: string, ts: number): Snapshot | null {
+        const prefix = `${camera.trim()}@`;
+        const target = snapshotBucket(ts);
+        let best: { key: string; distance: number; fallback: boolean } | null = null;
+
+        for (const key of this.cache.keys()) {
+            if (!key.startsWith(prefix)) {
+                continue;
+            }
+
+            const snapshot = this.cache.peek(key);
+
+            if (!snapshot) {
+                continue;
+            }
+
+            const distance = Math.abs(Number(key.slice(prefix.length)) - target);
+            const better =
+                best === null ||
+                (best.fallback && !snapshot.fallback) ||
+                (best.fallback === snapshot.fallback && distance < best.distance);
+
+            if (better) {
+                best = { key, distance, fallback: snapshot.fallback };
+            }
+        }
+
+        return best ? (this.cache.peek(best.key) ?? null) : null;
+    }
+
     /** Aborts everything and forgets the cache; the component calls this on unmount. */
     dispose(): void {
         for (const running of this.running.values()) {

@@ -63,7 +63,11 @@ function NavGlyph(props: { name: NavIcon }) {
     );
 }
 
-export default function AppLayout(props: { children: JSX.Element }) {
+export default function AppLayout(props: {
+    children: JSX.Element;
+    /** Pages that pin their own content to the top (the player) let the header scroll away. */
+    stickyHeader?: boolean;
+}) {
     const page = usePage<SharedProps>();
 
     // `/api/health` is cheap and bounded server-side; polling it here means a Frigate outage or a
@@ -91,7 +95,12 @@ export default function AppLayout(props: { children: JSX.Element }) {
                 {t('nav.skip')}
             </a>
 
-            <header class="sticky top-0 z-30 border-b border-line bg-canvas/95 backdrop-blur">
+            <header
+                class={cx(
+                    'z-30 border-b border-line bg-canvas/95 backdrop-blur',
+                    props.stickyHeader === false ? 'relative' : 'sticky top-0',
+                )}
+            >
                 <div class="mx-auto flex w-full max-w-[1200px] items-center gap-4 px-4 py-2.5 sm:px-6">
                     <Link href="/events" class="flex items-center gap-2.5" aria-label={t('app.home')}>
                         <span class="grid size-8 place-items-center rounded-control bg-accent text-xs font-bold text-accent-fg">
@@ -157,7 +166,7 @@ export default function AppLayout(props: { children: JSX.Element }) {
 
             <nav
                 aria-label={t('nav.primary')}
-                class="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+                class="fixed inset-x-0 -bottom-px z-40 border-t border-line bg-surface/95 pb-[calc(env(safe-area-inset-bottom)+1px)] backdrop-blur md:hidden"
             >
                 <ul class="mx-auto grid max-w-[640px] grid-cols-4">
                     <For each={NAV}>

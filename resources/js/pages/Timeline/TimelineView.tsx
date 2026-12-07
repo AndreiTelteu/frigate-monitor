@@ -220,7 +220,7 @@ export default function TimelineView(props: TimelinePageProps) {
             </header>
 
             <div
-                class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0"
+                class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
                 role="group"
                 aria-label={t('timeline.cameras')}
             >
