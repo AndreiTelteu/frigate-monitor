@@ -22,7 +22,8 @@ export type IconName =
     | 'check'
     | 'camera'
     | 'calendar'
-    | 'moon';
+    | 'moon'
+    | 'close';
 
 const PATHS: Record<IconName, () => JSX.Element> = {
     play: () => <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" />,
@@ -99,7 +100,8 @@ const PATHS: Record<IconName, () => JSX.Element> = {
             <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
         </>
     ),
-    moon: () => <path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />,
+    close: () => <path d="m6 6 12 12M18 6 6 18" />,
+    moon: () =><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />,
 };
 
 export default function Icon(props: { name: IconName; class?: string }) {

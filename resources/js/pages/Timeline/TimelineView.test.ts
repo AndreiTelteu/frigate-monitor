@@ -1,6 +1,6 @@
-import { render, screen } from '@solidjs/testing-library';
+import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { createComponent } from 'solid-js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import TimelineView, { type TimelinePageProps } from './TimelineView';
 import type { DayRange } from './timeline';
@@ -50,7 +50,7 @@ describe('TimelineView', () => {
         expect(screen.queryByRole('group', { name: /recordings timeline/i })).toBeNull();
     });
 
-    it('lists the recorded hour with its event as a labelled link', () => {
+    it('lists the hour that had an event, with the event as a labelled link', () => {
         const { container } = mount({
             coverage: {
                 range: DAY,
@@ -68,9 +68,10 @@ describe('TimelineView', () => {
         });
 
         expect(screen.getByRole('group', { name: /recordings timeline/i })).toBeTruthy();
-        expect(container.querySelector('[data-span]')).not.toBeNull();
-        expect(container.querySelector('[data-gap]')).not.toBeNull();
         expect(container.querySelectorAll('[data-hour-row]')).toHaveLength(1);
+        // Recording coverage and gaps are no longer drawn: only events matter on this page.
+        expect(container.querySelector('[data-span]')).toBeNull();
+        expect(container.querySelector('[data-gap]')).toBeNull();
 
         const marker = container.querySelector('[data-marker="event-1"]') as HTMLAnchorElement;
 
@@ -79,6 +80,28 @@ describe('TimelineView', () => {
         expect(marker.getAttribute('title')).toContain('person');
         expect(marker.getAttribute('title')).toContain('45 s');
         expect(marker.querySelector('svg')).not.toBeNull();
+    });
+
+    it('opens the event in a sheet instead of leaving the day', () => {
+        vi.stubGlobal('fetch', () => new Promise(() => undefined));
+
+        const { container } = mount({
+            coverage: {
+                range: DAY,
+                spans: [{ start_time: DAY.start, end_time: DAY.start + 3_600, streams: ['main'] }],
+                unavailable: [],
+            },
+            markers: [{ id: 'event-1', start_time: DAY.start + 60, end_time: DAY.start + 105, label: 'person' }],
+        });
+
+        const marker = container.querySelector('[data-marker="event-1"]') as HTMLAnchorElement;
+
+        // `fireEvent` returns false when a handler called preventDefault: no navigation happened.
+        expect(fireEvent.click(marker)).toBe(false);
+        expect(container.querySelector('dialog')).not.toBeNull();
+        expect(screen.getByRole('button', { name: 'Close dialog', hidden: true })).toBeTruthy();
+
+        vi.unstubAllGlobals();
     });
 
     it('names the day and camera controls and keeps both day steppers reachable', () => {
@@ -93,7 +116,7 @@ describe('TimelineView', () => {
         );
     });
 
-    it('collapses a quiet stretch in the middle of the day into one row', () => {
+    it('leaves out hours that only have recordings', () => {
         const { container } = mount({
             coverage: {
                 range: DAY,
@@ -103,9 +126,24 @@ describe('TimelineView', () => {
                 ],
                 unavailable: [],
             },
+            markers: [
+                { id: 'event-4', start_time: DAY.start + 4 * 3_600 + 30, end_time: DAY.start + 4 * 3_600 + 40, label: 'car' },
+            ],
         });
 
-        expect(container.querySelectorAll('[data-hour-row]')).toHaveLength(2);
-        expect(screen.getAllByText(/^No recording /)).toHaveLength(1);
+        expect(container.querySelectorAll('[data-hour-row]')).toHaveLength(1);
+        expect(screen.queryByText(/^No recording /)).toBeNull();
+    });
+
+    it('says so when a recorded day has no events', () => {
+        mount({
+            coverage: {
+                range: DAY,
+                spans: [{ start_time: DAY.start, end_time: DAY.start + 3_600, streams: ['main'] }],
+                unavailable: [],
+            },
+        });
+
+        expect(screen.getByText('No events this day, only recordings.')).toBeTruthy();
     });
 });

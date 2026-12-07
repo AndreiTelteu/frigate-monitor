@@ -273,14 +273,25 @@ export default function Scrubber(props: ScrubberProps) {
             <Show when={dragging() && pointer()}>
                 {(point) => {
                     const wall = () => wallTime(point().seconds * 1000, props.clips);
-                    // Keep the popup inside the rail: at 0 % it would hang off the left edge.
-                    const left = () => Math.min(96, Math.max(4, point().fraction * 100));
+                    // The thumbnail's centre sits exactly on the pointer. Only at the two ends of the
+                    // rail is it held back by half its width, so it never hangs off the player.
+                    const left = () => {
+                        const width = track?.getBoundingClientRect().width ?? 0;
+
+                        if (width <= PREVIEW_WIDTH) {
+                            return width / 2;
+                        }
+
+                        const half = PREVIEW_WIDTH / 2;
+
+                        return Math.min(width - half, Math.max(half, point().fraction * width));
+                    };
 
                     return (
                         <div class="pointer-events-none absolute inset-x-0 bottom-full mb-2 z-30">
                             <div
                                 class="absolute -translate-x-1/2"
-                                style={{ left: `${left()}%`, width: `${PREVIEW_WIDTH}px` }}
+                                style={{ left: `${left()}px`, width: `${PREVIEW_WIDTH}px` }}
                                 data-scrubber-preview="true"
                             >
                                 <div class="h-16 w-32 overflow-hidden rounded-control border border-line bg-black">

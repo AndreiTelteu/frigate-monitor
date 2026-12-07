@@ -142,6 +142,7 @@ export const en = {
     'events.day.yesterday': 'Yesterday',
     'events.day.2': '2 days ago',
     'events.day.3': '3 days ago',
+    'events.day.pick': 'Pick a day',
     'events.filter.moreOptions': 'More options',
     'events.filter.fewerOptions': 'Fewer options',
     'events.filter.labelGroup': 'Show only',
@@ -407,6 +408,7 @@ export const en = {
     'timeline.markerLegend': 'event, coloured by label',
     'timeline.trackHint':
         'click a bar to open the event; click the track to zoom to that hour, or use the hour buttons below from the keyboard',
+    'timeline.openFull': 'Open full page',
     'timeline.subtitle': 'Pick a camera and a day, then tap what you want to watch.',
     'timeline.cameras': 'Cameras',
     'timeline.overview': 'The whole day at a glance. Tap to jump to that time.',
@@ -794,6 +796,7 @@ export const ro: Record<MessageKey, Message> = {
     'events.day.yesterday': 'Ieri',
     'events.day.2': 'Acum 2 zile',
     'events.day.3': 'Acum 3 zile',
+    'events.day.pick': 'Alege ziua',
     'events.filter.moreOptions': 'Mai multe opțiuni',
     'events.filter.fewerOptions': 'Mai puține opțiuni',
     'events.filter.labelGroup': 'Arată doar',
@@ -1068,6 +1071,7 @@ export const ro: Record<MessageKey, Message> = {
     'timeline.markerLegend': 'eveniment, colorat după etichetă',
     'timeline.trackHint':
         'click pe o bară pentru a deschide evenimentul; click pe pistă pentru a mări la acea oră, sau folosește butoanele de oră de mai jos de la tastatură',
+    'timeline.openFull': 'Deschide pagina completă',
     'timeline.subtitle': 'Alege camera și ziua, apoi atinge ce vrei să vezi.',
     'timeline.cameras': 'Camere',
     'timeline.overview': 'Toată ziua dintr-o privire. Atinge pentru a sări la acea oră.',

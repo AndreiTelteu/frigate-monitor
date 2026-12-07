@@ -40,7 +40,8 @@ import { cx } from '../../lib/classes';
 import { LruCache } from '../../lib/lru';
 import { readHoverPreview } from '../../lib/settings';
 import { hoverPreviewWarning } from '../../lib/thumbnails';
-import { formatMoment, t, type MessageKey } from '../../i18n';
+import Icon from '../../components/player/icons';
+import { formatDate, formatMoment, t, type MessageKey } from '../../i18n';
 
 import EventGrid from './EventGrid';
 import FilterBar from './FilterBar';
@@ -761,19 +762,42 @@ const DAY_CHIPS: Array<{ back: number; label: MessageKey }> = [
     { back: 3, label: 'events.day.3' },
 ];
 
-function dayBounds(back: number): { after: string; before: string } {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - back);
-
+function boundsForDate(start: Date, open: boolean): { after: string; before: string } {
     const end = new Date(start);
     end.setDate(end.getDate() + 1);
 
     return {
         after: epochToLocalInput(Math.floor(start.getTime() / 1000)),
-        // "Today" and every later day stay open-ended only for today; older days close at midnight.
-        before: back === 0 ? '' : epochToLocalInput(Math.floor(end.getTime() / 1000)),
+        // Only today stays open-ended; every earlier day closes at the next midnight.
+        before: open ? '' : epochToLocalInput(Math.floor(end.getTime() / 1000)),
     };
+}
+
+function dayBounds(back: number): { after: string; before: string } {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - back);
+
+    return boundsForDate(start, back === 0);
+}
+
+/** `YYYY-MM-DD` from a native date input, as a local midnight. */
+function parseDateInput(value: string): Date | null {
+    const match = /^(d{4})-(d{2})-(d{2})$/.exec(value);
+
+    if (!match) {
+        return null;
+    }
+
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function toDateInput(date: Date): string {
+    const pad = (value: number) => String(value).padStart(2, '0');
+
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /**
@@ -786,6 +810,42 @@ function QuickFilters(props: { draft: FilterDraft; onChange: (next: FilterDraft)
         const bounds = dayBounds(back);
 
         return props.draft.after === bounds.after && props.draft.before === bounds.before;
+    };
+
+    let picker: HTMLInputElement | undefined;
+
+    /** A single calendar day that none of the chips already names: the one the picker chose. */
+    const pickedDay = () => {
+        if (noDay() || DAY_CHIPS.some((chip) => isDay(chip.back))) {
+            return null;
+        }
+
+        const start = props.draft.after === '' ? null : new Date(props.draft.after);
+
+        if (!start || Number.isNaN(start.getTime())) {
+            return null;
+        }
+
+        start.setHours(0, 0, 0, 0);
+
+        return props.draft.after === boundsForDate(start, false).after &&
+            props.draft.before === boundsForDate(start, false).before
+            ? start
+            : null;
+    };
+
+    const openPicker = () => {
+        if (!picker) {
+            return;
+        }
+
+        try {
+            picker.showPicker();
+        } catch {
+            // No `showPicker` (older iOS) or not allowed here: the transparent input over the chip
+            // is what the finger actually hits, and the platform opens its own picker for it.
+            picker.focus();
+        }
     };
 
     return (
@@ -814,6 +874,42 @@ function QuickFilters(props: { draft: FilterDraft; onChange: (next: FilterDraft)
                     </button>
                 )}
             </For>
+            <span class="relative inline-flex shrink-0">
+                <button
+                    type="button"
+                    class={cx(chipClass(pickedDay() !== null), 'gap-2')}
+                    aria-pressed={pickedDay() !== null ? 'true' : 'false'}
+                    onClick={openPicker}
+                >
+                    <Icon name="calendar" class="size-5" />
+                    <Show when={pickedDay()} fallback={t('events.day.pick')}>
+                        {(day) => formatDate(day().getTime() / 1000)}
+                    </Show>
+                </button>
+                {/* The native calendar: it opens from the chip, so the form field itself stays out of sight. */}
+                <input
+                    ref={picker}
+                    type="date"
+                    tabIndex={-1}
+                    aria-label={t('events.day.pick')}
+                    max={toDateInput(new Date())}
+                    value={pickedDay() ? toDateInput(pickedDay() as Date) : ''}
+                    class="absolute inset-0 size-full cursor-pointer opacity-0"
+                    onClick={openPicker}
+                    onChange={(event) => {
+                        const date = parseDateInput(event.currentTarget.value);
+
+                        if (!date) {
+                            return;
+                        }
+
+                        const today = new Date();
+                        today.setHours(0, 0, 0, 0);
+
+                        props.onChange({ ...props.draft, ...boundsForDate(date, date.getTime() >= today.getTime()) });
+                    }}
+                />
+            </span>
         </div>
     );
 }

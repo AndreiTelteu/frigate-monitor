@@ -302,7 +302,7 @@ export default function EventGrid(props: EventGridProps) {
         >
             {/* The pinned day: a zero-height sticky anchor under the app header, so the copy below
                 takes over exactly where the real heading scrolls out. */}
-            <div class="sticky z-20 h-0" style={{ top: `${stickTop()}px` }} aria-hidden="true">
+            <div class="sticky z-10 h-0" style={{ top: `${stickTop()}px` }} aria-hidden="true">
                 <Show when={pinned()}>
                     {(header) => <DayHeading epoch={header().epoch} pinned />}
                 </Show>
@@ -327,8 +327,10 @@ export default function EventGrid(props: EventGridProps) {
                         <Show
                             when={isCards()}
                             fallback={
+                                // Above the pinned copy (z-10), below the app header (z-30): the next
+                                // day's heading slides over the current one instead of under it.
                                 <div
-                                    class="absolute inset-x-0 top-0"
+                                    class="absolute inset-x-0 top-0 z-20"
                                     style={{
                                         height: `${row.size}px`,
                                         transform: `translateY(${row.start - margin()}px)`,

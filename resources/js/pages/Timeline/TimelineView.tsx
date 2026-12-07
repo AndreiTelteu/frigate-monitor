@@ -1,7 +1,8 @@
 import { router } from 'inertia-adapter-solid';
-import { For, Show, createMemo, createUniqueId, onMount } from 'solid-js';
+import { For, Show, createMemo, createSignal, onMount } from 'solid-js';
 
 import Icon from '../../components/player/icons';
+import EventSheet from '../../components/player/EventSheet';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
 import LabelIcon from '../../components/ui/LabelIcon';
@@ -21,13 +22,10 @@ import {
     markerDuration,
     markerTooltip,
     neighborDay,
-    segmentBox,
     timelineUrl,
     type Box,
     type Coverage,
-    type Gap,
     type Marker,
-    type Span,
     type Window,
 } from './timeline';
 
@@ -78,32 +76,13 @@ function pct(value: number): string {
     return `${value}%`;
 }
 
-/** Recording and gap bars over one window, drawn as SVG so they scale with their container. */
-function CoverageBar(props: {
-    window: Window;
-    spans: readonly Span[];
-    gaps: readonly Gap[];
-    markers: readonly Marker[];
-    height: number;
-    markerHeight?: number;
-}) {
-    const spans = createMemo(() =>
-        props.spans
-            .map((span) => ({ span, box: segmentBox(span.start_time, span.end_time, props.window) }))
-            .filter((entry): entry is { span: Span; box: Box } => entry.box !== null),
-    );
-    const gaps = createMemo(() =>
-        props.gaps
-            .map((gap) => ({ gap, box: segmentBox(gap.start_time, gap.end_time, props.window) }))
-            .filter((entry): entry is { gap: Gap; box: Box } => entry.box !== null),
-    );
+/** Event ticks over one window, drawn as SVG so they scale with their container. */
+function EventTicks(props: { window: Window; markers: readonly Marker[]; height: number }) {
     const ticks = createMemo(() =>
         props.markers
             .map((marker) => ({ marker, box: markerBox(marker, props.window) }))
             .filter((entry): entry is { marker: Marker; box: Box } => entry.box !== null),
     );
-
-    const hatch = `hatch-${createUniqueId()}`;
 
     return (
         <svg
@@ -111,44 +90,12 @@ function CoverageBar(props: {
             height={props.height}
             aria-hidden="true"
         >
-            <defs>
-                <pattern id={hatch}width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                    <path d="M0 0v6" stroke="var(--color-line-strong)" stroke-width="1.5" />
-                </pattern>
-            </defs>
-
-            <For each={gaps()}>
-                {(entry) => (
-                    <rect
-                        data-gap={`${entry.gap.start_time}-${entry.gap.end_time}`}
-                        x={pct(entry.box.left)}
-                        width={pct(entry.box.width)}
-                        height="100%"
-                        fill={`url(#${hatch})`}
-                    />
-                )}
-            </For>
-
-            <For each={spans()}>
-                {(entry) => (
-                    <rect
-                        data-span={`${entry.span.start_time}-${entry.span.end_time}`}
-                        x={pct(entry.box.left)}
-                        width={pct(entry.box.width)}
-                        height="100%"
-                        fill="var(--color-success)"
-                        fill-opacity="0.32"
-                    />
-                )}
-            </For>
-
             <For each={ticks()}>
                 {(entry) => (
                     <rect
                         x={pct(entry.box.left)}
                         width={pct(Math.max(entry.box.width, 0.6))}
-                        y={props.markerHeight === undefined ? 0 : props.height - props.markerHeight}
-                        height={props.markerHeight ?? props.height}
+                        height="100%"
                         rx="1"
                         fill={labelColor(entry.marker.label)}
                     />
@@ -160,8 +107,11 @@ function CoverageBar(props: {
 
 export default function TimelineView(props: TimelinePageProps) {
     const range = () => props.coverage.range;
-    const hasRecordings = () => props.coverage.spans.length > 0;
-    const rows = createMemo(() => hourRows(range(), props.coverage.spans, props.markers));
+    // Recordings without a single event still render the page ("no events this day"); only a day with
+    // neither is the empty state.
+    const hasContent = () => props.coverage.spans.length > 0 || props.markers.length > 0;
+    const rows = createMemo(() => hourRows(range(), props.markers));
+    const [openEvent, setOpenEvent] = createSignal<string | null>(null);
 
     const previousDay = createMemo(() => neighborDay(props.recordingsSummary, props.day, -1));
     const nextDay = createMemo(() => neighborDay(props.recordingsSummary, props.day, 1));
@@ -325,153 +275,140 @@ export default function TimelineView(props: TimelinePageProps) {
                 )}
             </Show>
 
-            <Show when={hasRecordings()}>
+            <Show when={hasContent()}>
                 <div class="space-y-2">
-                    <div class="flex items-baseline justify-between gap-3">
-                        <p class="text-base font-medium text-fg" role="status">
-                            <Show when={props.markers.length > 0} fallback={t('timeline.noEventsDay')}>
-                                {t('timeline.events', { count: props.markers.length })}
-                            </Show>
-                        </p>
-                    </div>
+                    <p class="text-base font-medium text-fg" role="status">
+                        <Show when={props.markers.length > 0} fallback={t('timeline.noEventsDay')}>
+                            {t('timeline.events', { count: props.markers.length })}
+                        </Show>
+                    </p>
 
-                    <div
-                        role="group"
-                        aria-label={t('timeline.track', { camera: props.camera, day: props.day })}
-                        class="cursor-pointer"
-                        onClick={(event) => {
-                            const rect = event.currentTarget.getBoundingClientRect();
+                    <Show when={props.markers.length > 0}>
+                        <div
+                            role="group"
+                            aria-label={t('timeline.track', { camera: props.camera, day: props.day })}
+                            class="cursor-pointer"
+                            onClick={(event) => {
+                                const rect = event.currentTarget.getBoundingClientRect();
 
-                            if (rect.width <= 0) {
-                                return;
-                            }
+                                if (rect.width <= 0) {
+                                    return;
+                                }
 
-                            const fraction = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
+                                const fraction = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
 
-                            scrollToHour(range().start + fraction * (range().end - range().start));
-                        }}
-                    >
-                        <CoverageBar
-                            window={range()}
-                            spans={props.coverage.spans}
-                            gaps={props.coverage.unavailable}
-                            markers={props.markers}
-                            height={36}
-                        />
-                        <div class="mt-1 flex justify-between text-xs text-fg-muted" aria-hidden="true">
-                            <span>00</span>
-                            <span>06</span>
-                            <span>12</span>
-                            <span>18</span>
-                            <span>24</span>
+                                scrollToHour(range().start + fraction * (range().end - range().start));
+                            }}
+                        >
+                            <EventTicks window={range()} markers={props.markers} height={36} />
+                            <div class="mt-1 flex justify-between text-xs text-fg-muted" aria-hidden="true">
+                                <span>00</span>
+                                <span>06</span>
+                                <span>12</span>
+                                <span>18</span>
+                                <span>24</span>
+                            </div>
                         </div>
-                    </div>
-                    <p class="text-sm text-fg-subtle">{t('timeline.overview')}</p>
+                        <p class="text-sm text-fg-subtle">{t('timeline.overview')}</p>
+                    </Show>
                 </div>
 
                 <ol class="space-y-3">
                     <For each={rows()}>
-                        {(row) =>
-                            row.kind === 'gap' ? (
-                                <li class="flex items-center gap-3 px-1 py-1 text-sm text-fg-subtle">
-                                    <Icon name="moon" class="size-5 shrink-0" />
-                                    {t('timeline.gapRow', {
-                                        from: formatHour(row.from),
-                                        to: formatHour(row.to),
-                                    })}
-                                </li>
-                            ) : (
-                                <li
-                                    class="scroll-mt-20 rounded-panel border border-line bg-surface p-3"
-                                    data-hour-row={row.hour}
-                                >
-                                    <div class="mb-2 flex items-center gap-3">
-                                        <h2 class="w-14 shrink-0 text-xl font-semibold tabular-nums text-fg">
-                                            {formatHour(row.hour)}
-                                        </h2>
-                                        <div class="min-w-0 flex-1" data-hour={row.hour}>
-                                            <CoverageBar
-                                                window={{ start: row.hour, end: row.hour + HOUR_SECONDS }}
-                                                spans={props.coverage.spans}
-                                                gaps={props.coverage.unavailable}
-                                                markers={row.markers}
-                                                height={12}
-                                            />
-                                        </div>
+                        {(row) => (
+                            <li
+                                class="scroll-mt-4 rounded-panel border border-line bg-surface p-3"
+                                data-hour-row={row.hour}
+                            >
+                                <div class="mb-2 flex items-center gap-3">
+                                    <h2 class="w-14 shrink-0 text-xl font-semibold tabular-nums text-fg">
+                                        {formatHour(row.hour)}
+                                    </h2>
+                                    <div class="min-w-0 flex-1" data-hour={row.hour}>
+                                        <EventTicks
+                                            window={{ start: row.hour, end: row.hour + HOUR_SECONDS }}
+                                            markers={row.markers}
+                                            height={12}
+                                        />
                                     </div>
+                                </div>
 
-                                    <Show
-                                        when={row.markers.length > 0}
-                                        fallback={
-                                            <p class="pl-[4.25rem] text-sm text-fg-subtle">
-                                                {t('timeline.quietHour')}
-                                            </p>
-                                        }
-                                    >
-                                        <ul
-                                            class="grid gap-2 sm:grid-cols-2"
-                                            aria-label={t('timeline.eventsInHour', { hour: formatHour(row.hour) })}
-                                        >
-                                            <For each={row.markers}>
-                                                {(marker) => {
-                                                    const duration = () => markerDuration(marker);
-                                                    const chosen = () => marker.id === props.selectedEvent;
+                                <ul
+                                    class="grid gap-2 sm:grid-cols-2"
+                                    aria-label={t('timeline.eventsInHour', { hour: formatHour(row.hour) })}
+                                >
+                                    <For each={row.markers}>
+                                        {(marker) => {
+                                            const duration = () => markerDuration(marker);
+                                            const chosen = () => marker.id === props.selectedEvent;
 
-                                                    return (
-                                                        <li>
-                                                            <a
-                                                                href={eventUrl(marker.id, marker.start_time)}
-                                                                class="flex min-h-14 items-center gap-3 rounded-control border bg-surface-raised px-3 transition-colors hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                                                                classList={{
-                                                                    'border-accent': chosen(),
-                                                                    'border-line': !chosen(),
-                                                                }}
-                                                                title={markerTooltip(marker)}
-                                                                aria-label={markerTooltip(marker)}
-                                                                data-marker={marker.id}
-                                                            >
-                                                                <span
-                                                                    class="grid size-10 shrink-0 place-items-center rounded-full"
-                                                                    style={{
-                                                                        color: labelColor(marker.label),
-                                                                        'background-color': `color-mix(in srgb, ${labelColor(marker.label)} 18%, transparent)`,
-                                                                    }}
-                                                                >
-                                                                    <LabelIcon label={marker.label} class="size-6" />
-                                                                </span>
-                                                                <span class="min-w-0 flex-1">
-                                                                    <span class="block truncate text-base font-medium text-fg">
-                                                                        {labelName(marker.label)}
-                                                                    </span>
-                                                                    <span class="block truncate text-sm text-fg-muted tabular-nums">
-                                                                        {formatClock(marker.start_time)}
-                                                                        {' · '}
-                                                                        {duration() === null
-                                                                            ? t('time.inProgress')
-                                                                            : formatDuration(duration() as number)}
-                                                                    </span>
-                                                                </span>
-                                                                <Icon
-                                                                    name="chevronRight"
-                                                                    class="size-5 shrink-0 text-fg-subtle"
-                                                                />
-                                                            </a>
-                                                        </li>
-                                                    );
-                                                }}
-                                            </For>
-                                        </ul>
-                                    </Show>
-                                </li>
-                            )
-                        }
+                                            return (
+                                                <li>
+                                                    {/* A real link, so it can still be copied or opened in a new tab;
+                                                        a plain click opens the sheet instead of leaving the day. */}
+                                                    <a
+                                                        href={eventUrl(marker.id, marker.start_time)}
+                                                        class="flex min-h-14 items-center gap-3 rounded-control border bg-surface-raised px-3 transition-colors hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                                        classList={{
+                                                            'border-accent': chosen(),
+                                                            'border-line': !chosen(),
+                                                        }}
+                                                        title={markerTooltip(marker)}
+                                                        aria-label={markerTooltip(marker)}
+                                                        aria-haspopup="dialog"
+                                                        data-marker={marker.id}
+                                                        onClick={(event) => {
+                                                            if (
+                                                                event.button !== 0 ||
+                                                                event.metaKey ||
+                                                                event.ctrlKey ||
+                                                                event.shiftKey ||
+                                                                event.altKey
+                                                            ) {
+                                                                return;
+                                                            }
+
+                                                            event.preventDefault();
+                                                            setOpenEvent(marker.id);
+                                                        }}
+                                                    >
+                                                        <span
+                                                            class="grid size-10 shrink-0 place-items-center rounded-full"
+                                                            style={{
+                                                                color: labelColor(marker.label),
+                                                                'background-color': `color-mix(in srgb, ${labelColor(marker.label)} 18%, transparent)`,
+                                                            }}
+                                                        >
+                                                            <LabelIcon label={marker.label} class="size-6" />
+                                                        </span>
+                                                        <span class="min-w-0 flex-1">
+                                                            <span class="block truncate text-base font-medium text-fg">
+                                                                {labelName(marker.label)}
+                                                            </span>
+                                                            <span class="block truncate text-sm text-fg-muted tabular-nums">
+                                                                {formatClock(marker.start_time)}
+                                                                {' · '}
+                                                                {duration() === null
+                                                                    ? t('time.inProgress')
+                                                                    : formatDuration(duration() as number)}
+                                                            </span>
+                                                        </span>
+                                                        <Icon name="play" class="size-5 shrink-0 text-fg-subtle" />
+                                                    </a>
+                                                </li>
+                                            );
+                                        }}
+                                    </For>
+                                </ul>
+                            </li>
+                        )}
                     </For>
                 </ol>
 
                 <p class="sr-only">{cameraName(props.camera)}</p>
             </Show>
 
-            <Show when={!hasRecordings()}>
+            <Show when={!hasContent()}>
                 <Show when={props.error}>
                     {(detail) => (
                         <EmptyState
@@ -512,6 +449,8 @@ export default function TimelineView(props: TimelinePageProps) {
                     />
                 </Show>
             </Show>
+
+            <EventSheet eventId={openEvent()} onClose={() => setOpenEvent(null)} />
         </section>
     );
 }

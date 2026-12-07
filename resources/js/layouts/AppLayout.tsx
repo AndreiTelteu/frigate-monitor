@@ -166,7 +166,7 @@ export default function AppLayout(props: {
 
             <nav
                 aria-label={t('nav.primary')}
-                class="fixed inset-x-0 -bottom-px z-40 border-t border-line bg-surface/95 pb-[calc(env(safe-area-inset-bottom)+1px)] backdrop-blur md:hidden"
+                class="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
             >
                 <ul class="mx-auto grid max-w-[640px] grid-cols-4">
                     <For each={NAV}>

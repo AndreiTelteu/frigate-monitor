@@ -214,51 +214,22 @@ export function eventUrl(id: string, at?: number): string {
     return at === undefined ? path : `${path}?at=${Math.floor(at)}`;
 }
 
-/** One line of the day list: an hour with something in it, or a stretch with nothing recorded. */
-export type HourRow =
-    | { kind: 'hour'; hour: number; recorded: boolean; markers: Marker[] }
-    | { kind: 'gap'; from: number; to: number };
+/** One hour of the day that has at least one event, newest event first. */
+export type HourRow = { hour: number; markers: Marker[] };
 
 /**
- * The day as a newest-first list. Quiet hours at the start and end of the day (before the camera
- * began, or still in the future) are left out; an empty stretch in the middle stays as one `gap`
- * row, because "the camera was off from 03:00 to 06:00" is something a reader needs to know.
+ * The day as a newest-first list of the hours that had an event. Hours with only recordings,
+ * and stretches with nothing at all, are left out: the list answers "what happened", not
+ * "when was the camera on".
  */
-export function hourRows(range: DayRange, spans: readonly Span[], markers: readonly Marker[]): HourRow[] {
-    const entries = hourStarts(range).map((hour) => ({
-        hour,
-        recorded: hourHasRecording(spans, hour),
-        markers: markers
-            .filter((marker) => marker.start_time >= hour && marker.start_time < hour + HOUR_SECONDS)
-            .sort((a, b) => b.start_time - a.start_time),
-    }));
-    const active = (entry: (typeof entries)[number]) => entry.recorded || entry.markers.length > 0;
-    const first = entries.findIndex(active);
-
-    if (first === -1) {
-        return [];
-    }
-
-    const last = entries.length - 1 - [...entries].reverse().findIndex(active);
-    const rows: HourRow[] = [];
-
-    for (let index = first; index <= last; index += 1) {
-        const entry = entries[index];
-
-        if (active(entry)) {
-            rows.push({ kind: 'hour', ...entry });
-            continue;
-        }
-
-        const previous = rows[rows.length - 1];
-        const to = entry.hour + HOUR_SECONDS;
-
-        if (previous?.kind === 'gap') {
-            previous.to = to;
-        } else {
-            rows.push({ kind: 'gap', from: entry.hour, to });
-        }
-    }
-
-    return rows.reverse();
+export function hourRows(range: DayRange, markers: readonly Marker[]): HourRow[] {
+    return hourStarts(range)
+        .map((hour) => ({
+            hour,
+            markers: markers
+                .filter((marker) => marker.start_time >= hour && marker.start_time < hour + HOUR_SECONDS)
+                .sort((a, b) => b.start_time - a.start_time),
+        }))
+        .filter((row) => row.markers.length > 0)
+        .reverse();
 }
