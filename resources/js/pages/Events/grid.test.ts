@@ -8,17 +8,17 @@ import {
     columnsForWidth,
     rowCountFor,
     rowHeightFor,
+    buildRows,
     rowRangeFor,
+    rowSizeFor,
+    HEADER_HEIGHT,
 } from './grid';
 
 describe('columnsForWidth', () => {
-    it('steps from one to three columns at the breakpoints', () => {
-        expect(columnsForWidth(320)).toBe(2);
-        expect(columnsForWidth(559)).toBe(2);
-        expect(columnsForWidth(560)).toBe(2);
-        expect(columnsForWidth(899)).toBe(2);
-        expect(columnsForWidth(900)).toBe(3);
-        expect(columnsForWidth(1200)).toBe(3);
+    it('is three per row at every width', () => {
+        for (const width of [320, 560, 899, 900, 1200]) {
+            expect(columnsForWidth(width)).toBe(3);
+        }
     });
 });
 
@@ -77,5 +77,24 @@ describe('rowRangeFor', () => {
         expect(seen).toHaveLength(items);
         expect(seen[0]).toBe(0);
         expect(seen[items - 1]).toBe(items - 1);
+    });
+});
+
+describe('buildRows', () => {
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime() / 1000;
+
+    it('puts one header before each calendar day and chunks that day into rows', () => {
+        const rows = buildRows([at(8, 14), at(8, 13), at(8, 9), at(8, 8), at(7, 22), at(7, 3)], 3);
+
+        expect(rows.map((row) => row.kind)).toEqual(['header', 'cards', 'cards', 'header', 'cards']);
+        expect(rows[1]).toEqual({ kind: 'cards', start: 0, end: 3 });
+        expect(rows[2]).toEqual({ kind: 'cards', start: 3, end: 4 });
+        expect(rows[4]).toEqual({ kind: 'cards', start: 4, end: 6 });
+    });
+
+    it('is empty without items and sizes headers separately from cards', () => {
+        expect(buildRows([], 3)).toEqual([]);
+        expect(rowSizeFor({ kind: 'header', day: 'x', epoch: 0 }, 200)).toBe(HEADER_HEIGHT);
+        expect(rowSizeFor({ kind: 'cards', start: 0, end: 3 }, 200)).toBe(200);
     });
 });

@@ -1,5 +1,6 @@
 import { createWindowVirtualizer } from '@tanstack/solid-virtual';
 import { Link } from 'inertia-adapter-solid';
+import { Dynamic } from 'solid-js/web';
 import {
     createEffect,
     createMemo,
@@ -17,9 +18,17 @@ import type { EventCardData } from '../../lib/events';
 import { isLiveEvent } from '../../lib/events-store';
 import { labelName } from '../../lib/labels';
 import { hasPriority, liveThumbnailUrl } from '../../lib/thumbnails';
-import { formatFriendlyMoment, formatNumber, t } from '../../i18n';
+import { formatFriendlyDay, formatHour, formatNumber, t } from '../../i18n';
 
-import { GRID_GAP, rowCountFor, rowHeightFor, rowRangeFor, columnsForWidth } from './grid';
+import {
+    GRID_GAP,
+    HEADER_HEIGHT,
+    buildRows,
+    columnsForWidth,
+    rowHeightFor,
+    rowSizeFor,
+    type GridRow,
+} from './grid';
 
 export type EventGridProps = {
     items: EventCardData[];
@@ -61,15 +70,63 @@ export default function EventGrid(props: EventGridProps) {
     const [active, setActive] = createSignal(0);
     const refs = new Map<number, HTMLAnchorElement>();
 
+    const [stickTop, setStickTop] = createSignal(0);
+    const [scrollY, setScrollY] = createSignal(0);
+
     const columns = createMemo(() => columnsForWidth(width()));
     const rowHeight = createMemo(() => rowHeightFor(width(), columns()));
-    const rows = createMemo(() => rowCountFor(props.items.length, columns()));
+    const rows = createMemo(() =>
+        buildRows(
+            props.items.map((item) => item.start_time),
+            columns(),
+        ),
+    );
+
+    /** Every row's top edge inside the container, from the fixed row sizes. */
+    const offsets = createMemo(() => {
+        const height = rowHeight();
+        let top = 0;
+
+        return rows().map((row) => {
+            const start = top;
+            top += rowSizeFor(row, height);
+
+            return start;
+        });
+    });
+
+    /** The day headers with their top edge, for the sticky copy. */
+    const headers = createMemo(() =>
+        rows().flatMap((row, index) =>
+            row.kind === 'header' ? [{ epoch: row.epoch, top: offsets()[index] }] : [],
+        ),
+    );
+
+    /** The header whose own row has scrolled up under the app header: it is the one to pin. */
+    const pinned = createMemo(() => {
+        const line = scrollY() + stickTop() - margin();
+        let found: { epoch: number; top: number } | null = null;
+
+        for (const header of headers()) {
+            if (header.top <= line) {
+                found = header;
+            } else {
+                break;
+            }
+        }
+
+        return found;
+    });
 
     const virtualizer = createWindowVirtualizer({
         get count() {
-            return rows();
+            return rows().length;
         },
-        estimateSize: () => rowHeight(),
+        estimateSize: (index) => {
+            const row = rows()[index];
+
+            return row ? rowSizeFor(row, rowHeight()) : rowHeight();
+        },
         overscan: 2,
         get scrollMargin() {
             return margin();
@@ -77,6 +134,7 @@ export default function EventGrid(props: EventGridProps) {
     });
 
     createEffect(() => {
+        rows();
         rowHeight();
         virtualizer.measure();
     });
@@ -89,19 +147,25 @@ export default function EventGrid(props: EventGridProps) {
 
             setWidth(container.clientWidth);
             setMargin(container.getBoundingClientRect().top + window.scrollY);
+            setStickTop(document.querySelector('header')?.getBoundingClientRect().height ?? 0);
         };
 
+        const onScroll = () => setScrollY(window.scrollY);
+
         measure();
+        onScroll();
 
         const observer = new ResizeObserver(measure);
         observer.observe(container!);
         // The filter bar above the grid can change height without resizing the grid container.
         observer.observe(document.body);
         window.addEventListener('resize', measure);
+        window.addEventListener('scroll', onScroll, { passive: true });
 
         onCleanup(() => {
             observer.disconnect();
             window.removeEventListener('resize', measure);
+            window.removeEventListener('scroll', onScroll);
         });
     });
 
@@ -135,7 +199,15 @@ export default function EventGrid(props: EventGridProps) {
 
     const focusCard = (index: number) => {
         setActive(index);
-        virtualizer.scrollToIndex(Math.floor(index / columns()), { align: 'auto' });
+
+        const target = rows().findIndex(
+            (row) => row.kind === 'cards' && index >= row.start && index < row.end,
+        );
+
+        if (target !== -1) {
+            virtualizer.scrollToIndex(target, { align: 'auto' });
+        }
+
         focusWhenMounted(index);
     };
 
@@ -188,15 +260,18 @@ export default function EventGrid(props: EventGridProps) {
             return -1;
         }
 
-        const rendered = virtualizer.getVirtualItems();
         const current = active();
+        const drawn = virtualizer
+            .getVirtualItems()
+            .map((item) => rows()[item.index])
+            .filter((row): row is Extract<GridRow, { kind: 'cards' }> => row?.kind === 'cards');
 
-        if (rendered.length === 0) {
+        if (drawn.length === 0) {
             return Math.min(current, total - 1);
         }
 
-        const first = rendered[0].index * columns();
-        const last = Math.min(total - 1, (rendered[rendered.length - 1].index + 1) * columns() - 1);
+        const first = drawn[0].start;
+        const last = drawn[drawn.length - 1].end - 1;
 
         return current >= first && current <= last ? current : first;
     });
@@ -225,59 +300,114 @@ export default function EventGrid(props: EventGridProps) {
             class="relative outline-none"
             style={{ height: `${virtualizer.getTotalSize()}px` }}
         >
+            {/* The pinned day: a zero-height sticky anchor under the app header, so the copy below
+                takes over exactly where the real heading scrolls out. */}
+            <div class="sticky z-20 h-0" style={{ top: `${stickTop()}px` }} aria-hidden="true">
+                <Show when={pinned()}>
+                    {(header) => <DayHeading epoch={header().epoch} pinned />}
+                </Show>
+            </div>
+
             <For each={virtualizer.getVirtualItems()}>
                 {(row) => {
                     // Both the column count and the item list change while a row is mounted: a
                     // breakpoint resize rewrites every slice, and the stream can insert a row. The
-                    // range therefore has to stay reactive; computing it once leaves cards in the
+                    // row therefore has to stay reactive; reading it once leaves cards in the
                     // wrong row (and duplicates them) after the first measurement.
-                    const range = createMemo(() =>
-                        rowRangeFor(props.items.length, row.index, columns()),
-                    );
-                    const cards = () => {
-                        const [start, end] = range();
+                    // Only the row's kind is tracked: `rows()` is rebuilt for every feed update, and
+                    // keying on the row object would remount every card (and reload its image).
+                    const isCards = createMemo(() => rows()[row.index]?.kind === 'cards');
+                    const headerEpoch = () => {
+                        const current = rows()[row.index];
 
-                        return props.items.slice(start, end);
+                        return current?.kind === 'header' ? current.epoch : 0;
                     };
 
                     return (
-                        <div
-                            class="absolute inset-x-0 top-0 grid"
-                            style={{
-                                height: `${row.size}px`,
-                                transform: `translateY(${row.start - margin()}px)`,
-                                gap: `${GRID_GAP}px`,
-                                'grid-template-columns': `repeat(${columns()}, minmax(0, 1fr))`,
-                                // The virtualizer already skips off-screen rows; this also lets the
-                                // browser skip the overscan rows it did render.
-                                'content-visibility': 'auto',
-                            }}
+                        <Show
+                            when={isCards()}
+                            fallback={
+                                <div
+                                    class="absolute inset-x-0 top-0"
+                                    style={{
+                                        height: `${row.size}px`,
+                                        transform: `translateY(${row.start - margin()}px)`,
+                                    }}
+                                >
+                                    <DayHeading epoch={headerEpoch()} />
+                                </div>
+                            }
                         >
-                            <Index each={cards()}>
-                                {(item, offset) => {
-                                    const index = () => range()[0] + offset;
+                            {(() => {
+                                const cards = () => {
+                                    const current = rows()[row.index];
 
-                                    return (
-                                        <EventCard
-                                            event={item()}
-                                            index={index()}
-                                            hoverPreview={props.hoverPreview ?? false}
-                                            thumbnailTick={thumbnailTick()}
-                                            tabIndex={roving() === index() ? 0 : -1}
-                                            onFocus={() => setActive(index())}
-                                            onKeyDown={(event) => onKeyDown(event, index())}
-                                            onMountCard={register}
-                                            onUnmountCard={unregister}
-                                            height={Math.max(0, row.size - GRID_GAP)}
-                                        />
-                                    );
-                                }}
-                            </Index>
-                        </div>
+                                    return current?.kind === 'cards'
+                                        ? props.items.slice(current.start, current.end)
+                                        : [];
+                                };
+                                const first = () => {
+                                    const current = rows()[row.index];
+
+                                    return current?.kind === 'cards' ? current.start : 0;
+                                };
+
+                                return (
+                                    <div
+                                        class="absolute inset-x-0 top-0 grid"
+                                        style={{
+                                            height: `${row.size}px`,
+                                            transform: `translateY(${row.start - margin()}px)`,
+                                            gap: `${GRID_GAP}px`,
+                                            'grid-template-columns': `repeat(${columns()}, minmax(0, 1fr))`,
+                                            // The virtualizer already skips off-screen rows; this also lets
+                                            // the browser skip the overscan rows it did render.
+                                            'content-visibility': 'auto',
+                                        }}
+                                    >
+                                        <Index each={cards()}>
+                                            {(item, offset) => {
+                                                const index = () => first() + offset;
+
+                                                return (
+                                                    <EventCard
+                                                        event={item()}
+                                                        index={index()}
+                                                        hoverPreview={props.hoverPreview ?? false}
+                                                        thumbnailTick={thumbnailTick()}
+                                                        tabIndex={roving() === index() ? 0 : -1}
+                                                        onFocus={() => setActive(index())}
+                                                        onKeyDown={(event) => onKeyDown(event, index())}
+                                                        onMountCard={register}
+                                                        onUnmountCard={unregister}
+                                                        height={Math.max(0, row.size - GRID_GAP)}
+                                                    />
+                                                );
+                                            }}
+                                        </Index>
+                                    </div>
+                                );
+                            })()}
+                        </Show>
                     );
                 }}
             </For>
         </div>
+    );
+}
+
+/** "Azi" / "Ieri" / "luni, 7 decembrie". The pinned copy is decorative: the real heading is the one read. */
+function DayHeading(props: { epoch: number; pinned?: boolean }) {
+    const Tag = props.pinned ? 'div' : 'h2';
+
+    return (
+        <Dynamic
+            component={Tag}
+            class="absolute inset-x-0 top-0 flex items-end bg-canvas pb-2 text-xl font-semibold tracking-tight text-fg first-letter:uppercase"
+            style={{ height: `${HEADER_HEIGHT}px` }}
+        >
+            {formatFriendlyDay(props.epoch)}
+        </Dynamic>
     );
 }
 
@@ -392,7 +522,7 @@ function EventCard(props: EventCardProps) {
             <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pt-8 pb-2">
                 <span class="sr-only">{labelName(props.event.label)} </span>
                 <p class="truncate text-sm font-semibold text-white">
-                    {formatFriendlyMoment(props.event.start_time)}
+                    {formatHour(props.event.start_time)}
                 </p>
                 <p class="truncate text-xs text-white/80">
                     {props.event.camera} · {formatDuration(props.event.start_time, props.event.end_time)}

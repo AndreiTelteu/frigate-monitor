@@ -230,6 +230,25 @@ export function formatFriendlyMoment(epoch: number, now: Date = new Date()): str
     return t('time.dayAt', { day, time });
 }
 
+/** "Azi" / "Ieri" / "luni, 7 decembrie": the heading of a day group. */
+export function formatFriendlyDay(epoch: number, now: Date = new Date()): string {
+    locale();
+
+    const moment = new Date(epoch * 1000);
+    const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const daysAgo = Math.round((dayStart(now) - dayStart(moment)) / 86_400_000);
+
+    if (daysAgo === 0) {
+        return t('time.today');
+    }
+
+    if (daysAgo === 1) {
+        return t('time.yesterday');
+    }
+
+    return dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(moment);
+}
+
 /** Same, with seconds: used where two moments of the same event must be distinguishable. */
 export function formatMomentFull(epoch: number): string {
     locale();

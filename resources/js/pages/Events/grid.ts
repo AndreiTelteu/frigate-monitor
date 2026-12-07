@@ -17,12 +17,8 @@ export const CARD_INFO_HEIGHT = 0;
  */
 export const CARD_ASPECT = 5 / 4;
 
-export function columnsForWidth(width: number): number {
-    // Two per row from the smallest phone up: thumbnails carry the list, not captions.
-    if (width < 900) {
-        return 2;
-    }
-
+export function columnsForWidth(_width: number): number {
+    // Three per row on every screen: the thumbnail carries the list, the caption is only a time.
     return 3;
 }
 
@@ -45,4 +41,52 @@ export function rowRangeFor(items: number, rowIndex: number, columns: number): [
     const start = Math.min(items, rowIndex * Math.max(1, columns));
 
     return [start, Math.min(items, start + Math.max(1, columns))];
+}
+
+/** Height of a day header row, in px (the sticky copy uses the same). */
+export const HEADER_HEIGHT = 48;
+
+export type GridRow =
+    | { kind: 'header'; day: string; epoch: number }
+    | { kind: 'cards'; start: number; end: number };
+
+/** The browser-local calendar day of an epoch, as a stable grouping key. */
+export function dayKey(epoch: number): string {
+    const date = new Date(epoch * 1000);
+
+    return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+/**
+ * The flat row list of the grid: a header whenever the calendar day changes, then the day's cards
+ * in rows of `columns`. Order is the feed's order, so a sort that interleaves days simply repeats
+ * a header rather than regrouping.
+ */
+export function buildRows(starts: readonly number[], columns: number): GridRow[] {
+    const perRow = Math.max(1, columns);
+    const rows: GridRow[] = [];
+    let index = 0;
+
+    while (index < starts.length) {
+        const day = dayKey(starts[index]);
+        let end = index;
+
+        while (end < starts.length && dayKey(starts[end]) === day) {
+            end += 1;
+        }
+
+        rows.push({ kind: 'header', day, epoch: starts[index] });
+
+        for (let from = index; from < end; from += perRow) {
+            rows.push({ kind: 'cards', start: from, end: Math.min(end, from + perRow) });
+        }
+
+        index = end;
+    }
+
+    return rows;
+}
+
+export function rowSizeFor(row: GridRow, cardRowHeight: number): number {
+    return row.kind === 'header' ? HEADER_HEIGHT : cardRowHeight;
 }
