@@ -138,3 +138,152 @@ se reconstruiește.
 | port 5432 deja ocupat | rulează deja Postgres portabil; oprește-l sau remapează portul |
 | `password authentication failed` | `DB_PASSWORD` nu corespunde cu `POSTGRES_PASSWORD` din volumul existent; `down -v` (distructiv) sau schimbă parola |
 | `pg_isready` → „no response" | containerul încă pornește; așteaptă healthcheck-ul (`docker compose ps`) |
+
+## 7. nginx — un singur origin pentru browser (PBI 002)
+
+`deploy/nginx.conf` este configurația serviciului `nginx` din compose (se montează ca
+`/etc/nginx/conf.d/default.conf`). Browserul vorbește cu **un singur origin**:
+
+| Cale browser | Cine răspunde | Ce e acolo |
+|---|---|---|
+| `/` și orice altceva | `app:8080` | aplicația Rust (Inertia, JSON, auth, SSE) |
+| `/assets/`, `/build/assets/` | `app:8080` + `Cache-Control: immutable` | bundle-uri Vite hash-uite |
+| `/frigate/api/*` | `frigate:5000/api/*` | JSON, thumbnails, snapshots, mapping VOD |
+| `/frigate/vod/*` | `frigate:5000/vod/*` | **HLS**: `master.m3u8` + segmente |
+| `/frigate/live/*` | `frigate:5000/live/*` | WebSocket (MSE implicit, WebRTC opțional) |
+| `POST /frigate/api/go2rtc/webrtc` | `frigate:5000/api/go2rtc/webrtc` | singurul POST expus (semnalizare WebRTC) |
+| `/api/stream` | `app:8080` | SSE, fără buffering (stub până la PBI 023) |
+
+Prefixul e **path-preserving**: `/frigate/<x>` → `/<x>` (slash-ul final din
+`proxy_pass http://frigate:5000/;` taie prefixul). Nu există rewrite-uri.
+
+### 7.1 De ce media și live nu trec prin Rust
+
+Segmentele HLS și thumbnails sunt servite de nginx-ul din Frigate cu `sendfile`
+(zero-copy, `Range` nativ, cache de metadata). Dacă ar trece prin aplicație, fiecare
+segment ar adăuga un buffer în userspace și un task async: la 3–4 stream-uri 4K plus
+thumbnails, Rust ar deveni bottleneck-ul, cu CPU mare și `Range` reimplementat manual.
+Aplicația rămâne pe **planul de control** (JSON, auth, sync, logică de timeline), unde
+câștigăm într-adevăr. Din acest motiv `proxy_buffering off` și `proxy_cache off` sunt
+obligatorii pe `/frigate/`: HLS, thumbnails și SSE trebuie să curgă direct, iar cache-ul
+real e deja în Frigate.
+
+### 7.2 Cookie-ul `frigate_token`
+
+Contract (setat de handler-ul Rust de login, nu de nginx):
+
+```
+Set-Cookie: frigate_token=<jwt>; HttpOnly; Path=/frigate; SameSite=Lax; Secure
+```
+
+- `Path=/frigate` acoperă `/frigate/api/*`, `/frigate/vod/*` **și** `/frigate/live/*`
+  — un singur cookie pentru API + HLS + WebSocket, fără token în JS.
+- nginx îl **forwardează neatins**: nu există `proxy_cookie_path`, `proxy_cookie_domain`
+  sau altă rescriere. Frigate îl validează singur pe subrequest-ul de auth.
+- `Secure` înseamnă HTTPS în producție; în dev pe `http://` browserul îl ignoră. TLS
+  (443 + HSTS) vine într-un PBI de deployment, nu aici.
+
+### 7.3 Capcana `/vod` vs `/api/vod` — NU se „repară"
+
+Playlist-urile și segmentele HLS stau la `/vod/...` (nginx-vod), iar `/api/vod/...`
+întoarce doar mapping JSON. `/frigate/api/vod/<id>/master.m3u8` **trebuie** să rămână
+eroare (azi `404 {"detail":"Not Found"}`). Un rewrite `/api/vod` → `/vod` ar „rezolva"
+simptomul și ar rupe contractul cu Frigate; vezi `docs/frigate-api.md` §8.8.
+
+### 7.4 Path traversal
+
+nginx normalizează URI-ul **înainte** de potrivirea locațiilor, deci `/frigate/../x`
+ar deveni `/x` și ar ajunge la aplicație, nu la Frigate. `merge_slashes` nu acoperă
+asta, iar `proxy_pass` ar propaga orice `..` rămas. De aceea configul respinge explicit,
+pe URI-ul brut (`$request_uri`, înainte de normalizare), orice segment `.`/`..`,
+inclusiv formele encodate:
+
+```nginx
+if ($request_uri ~* "(^|/|%2f)([.]|%2e){2}(/|%2f|$)") { return 400; }
+```
+
+Verificat: `/frigate/../`, `/frigate/../../`, `/frigate/api/../../etc/passwd`,
+`/frigate/%2e%2e/`, `/frigate/%2E%2E%2Fapi/events` → toate **400**. Fără acest gard,
+`/frigate/../` s-ar fi rezolvat la `/` (aplicația) — nu la rădăcina Frigate, dar cu un
+comportament ambiguu pe care nu vrem să ne bazăm.
+
+### 7.5 WebRTC e opțional și off by default
+
+Clientul implicit e MSE (`/frigate/live/mse/api/ws?src=<camera>`, ~0.3–1 s). WebRTC cere
+UDP/TCP 8555 (și TURN pentru acces din afara LAN-ului), deci rămâne oprit; dacă îl
+activezi, `POST /frigate/api/go2rtc/webrtc` e singurul POST prin proxy. Player-ul de
+debug al go2rtc (`/frigate/live/webrtc/webrtc.html`) e blocat cu 403, iar restul
+rutelor `/frigate/` sunt doar `GET`/`HEAD` — browserul nu poate muta nimic în Frigate
+nici cu cookie valid (Frigate rulează oricum cu rol `viewer`).
+
+### 7.6 Rulare pe host, fără Docker (starea de azi)
+
+Serviciile `nginx` și **`app`** încă nu există în `docker-compose.yml` (vin în PBI-urile
+de deployment), deci `docker compose up nginx` nu e posibil. Cum se testează configul:
+
+1. Copiază `deploy/nginx.conf` într-un prefix temporar și înlocuiește **doar** numele
+   de servicii compose (nu se rezolvă pe host) — plus portul, dacă 80 e ocupat:
+
+   | Din (compose) | În (host) |
+   |---|---|
+   | `frigate:5000` | `cogealac.nvr:5000` |
+   | `app:8080` | `127.0.0.1:8080` |
+   | `listen 80;` | `listen 8088;` (portul 80 e luat de alt proces pe această mașină) |
+
+2. Fișierul e stil *conf.d* (fără `events`/`http`), deci are nevoie de un config
+   principal care îl include:
+
+   ```nginx
+   worker_processes 1;
+   error_log logs/error.log warn;
+   pid logs/nginx.pid;
+   events { worker_connections 512; }
+   http {
+       access_log logs/access.log;
+       default_type application/octet-stream;
+       include <prefix>/site.conf;
+   }
+   ```
+
+3. Aplicația ascultă după `SERVER_HOST`/`SERVER_PORT` (implicit `127.0.0.1:8000`);
+   `APP_URL` schimbă doar URL-urile generate, nu bind-ul:
+
+   ```powershell
+   $env:SERVER_HOST = '127.0.0.1'; $env:SERVER_PORT = '8080'
+   $env:APP_URL = 'http://127.0.0.1:8080'
+   .\target\x86_64-pc-windows-gnu\release\frigate-monitor.exe
+
+   & "$env:USERPROFILE\.local\nginx\nginx.exe" -p "<prefix>\" -c conf/nginx.conf
+   ```
+
+Rezultate măsurate (nginx 1.30.8 pe host, Frigate 0.18.4, fără auth):
+
+| Cerere | Rezultat |
+|---|---|
+| `nginx -t` | exit 0 |
+| `HEAD /frigate/vod/event/<id>/master.m3u8` | 200, `application/vnd.apple.mpegurl` |
+| playlist `index-v1.m3u8` | listează `seg-1-v1-x3.m4s` (fMP4, 15.623 s) |
+| `GET` segment | 200, `video/mp4`, ~11.6–13.4 MB |
+| `GET` segment + `Range: bytes=0-1023` | 206, 1024 B, `Content-Range: bytes 0-1023/<size>` |
+| `HEAD .../thumbnail.webp` | **405** de la Frigate însuși (endpoint-ul nu suportă HEAD) |
+| `GET .../thumbnail.webp` | 200, `image/webp`, `cache-control: private, max-age=2592000` |
+| handshake WSS `/frigate/live/mse/api/ws?src=curte` | `101 Switching Protocols` |
+| `POST /frigate/api/events` | 403 (nginx) |
+| `GET /frigate/api/vod/<id>/master.m3u8` | 404 (capcana, nereparată) |
+| `/frigate/../`, `/frigate/../../` | 400 |
+| `GET /` | 200 (aplicația prin nginx) |
+
+Obs.: segmentele sunt **fMP4** (`*.m4s`), nu `.ts` — pe 0.18 playlist-ul are
+`#EXT-X-MAP` + `seg-N-v1-xN.m4s`, deci criteriul „segment `.ts`" din PBI se citește ca
+„un segment real din playlist".
+
+### 7.7 Când nu merge
+
+| Simptom | Cauză |
+|---|---|
+| nginx nu pornește: `host not found in upstream` | `frigate:5000` / `app:8080` nu se rezolvă (rulezi pe host fără copia din §7.6) |
+| `502 Bad Gateway` pe `/` | aplicația nu ascultă pe portul din `SERVER_PORT` |
+| `400` pe o cale `/frigate/...` | URI-ul conține un segment `.`/`..` — gardul din §7.4 |
+| HLS se încarcă în valuri / player blocat | s-a activat buffering (nu scoate `proxy_buffering off`) |
+| WSS întoarce 400 | lipsesc `Upgrade`/`Connection` (vezi `map $http_upgrade`) |
+| `404` la `master.m3u8` cerut de sub `/api/vod/` | corect: playlists stau la `/vod/` (§7.3) |

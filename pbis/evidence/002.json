@@ -1,0 +1,10 @@
+{
+  "id": "002",
+  "criteriaSatisfied": true,
+  "result": "deploy/nginx.conf gives the browser a single origin: a path-preserving /frigate/ prefix to Frigate (api + vod + live, no rewrites), GET/HEAD-only, with upgrade mapping, buffering and caching off, and a 3600s read timeout; POST is allowed only on the WebRTC signalling endpoint; /api/stream is unbuffered; /assets/ and /build/assets/ are immutable. The frigate_token cookie contract is documented and nginx never rewrites it. Measured against a live nginx 1.30.8 and the real Frigate: master.m3u8 200, real fMP4 segment 200 and 206 with Range, thumbnail GET 200, WSS 101, POST 403, /api/vod trap 404, traversal 400, app through / 200.",
+  "limitations": "The Docker daemon does not run, so the smoke test used a host nginx with the compose service names substituted (frigate:5000 -> cogealac.nvr:5000, app:8080 -> 127.0.0.1:8080, listen 80 -> 8088); the app and nginx services are not in docker-compose.yml yet. frigate_token pass-through is verified statically only, because Frigate has auth disabled and no such cookie exists to observe. TLS, Secure cookies and HSTS are out of scope. The performance budget was not measured. Two PBI assumptions were wrong on the real build (Frigate 0.18.4): HLS segments are fMP4 .m4s rather than .ts, and HEAD on a thumbnail returns 405 from Frigate itself (GET is 200).",
+  "checks": [
+    ["docker", "compose", "config", "--quiet"],
+    ["cargo", "test"]
+  ]
+}
