@@ -657,20 +657,25 @@ export default function Index(props: EventsPageProps) {
                     </span>
                 </Link>
 
-                <QuickFilters draft={draft()} onChange={(next) => apply(next, true)} />
+                {/* One row from `md` up: the day chips on the left, the full-form toggle pinned right.
+                    On a phone the toggle drops below the chips. The full filter form is for people who
+                    already know what they want: opening the page should show events, not controls. */}
+                <div class="flex flex-col gap-2 md:flex-row md:items-start md:gap-3">
+                    <div class="min-w-0 md:flex-1">
+                        <QuickFilters draft={draft()} onChange={(next) => apply(next, true)} />
+                    </div>
 
-                {/* The full filter form is for people who already know what they want: opening the
-                    page should show events, not form controls. */}
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    class="self-start"
-                    aria-expanded={filtersOpen()}
-                    aria-controls="event-filters"
-                    onClick={() => setFiltersOpen(!filtersOpen())}
-                >
-                    {filtersOpen() ? t('events.filter.fewerOptions') : t('events.filter.moreOptions')}
-                </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        class="self-start md:shrink-0 md:self-auto"
+                        aria-expanded={filtersOpen()}
+                        aria-controls="event-filters"
+                        onClick={() => setFiltersOpen(!filtersOpen())}
+                    >
+                        {filtersOpen() ? t('events.filter.fewerOptions') : t('events.filter.moreOptions')}
+                    </Button>
+                </div>
 
                 <Show when={filtersOpen()}>
                     <div id="event-filters">

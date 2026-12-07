@@ -15,10 +15,15 @@ import {
 } from './grid';
 
 describe('columnsForWidth', () => {
-    it('is three per row at every width', () => {
-        for (const width of [320, 560, 899, 900, 1200]) {
-            expect(columnsForWidth(width)).toBe(3);
-        }
+    it('grows from three on a phone to six on a desktop', () => {
+        expect(columnsForWidth(320)).toBe(3);
+        expect(columnsForWidth(559)).toBe(3);
+        expect(columnsForWidth(560)).toBe(4);
+        expect(columnsForWidth(819)).toBe(4);
+        expect(columnsForWidth(820)).toBe(5);
+        expect(columnsForWidth(999)).toBe(5);
+        expect(columnsForWidth(1000)).toBe(6);
+        expect(columnsForWidth(1152)).toBe(6);
     });
 });
 

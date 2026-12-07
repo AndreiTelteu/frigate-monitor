@@ -17,9 +17,25 @@ export const CARD_INFO_HEIGHT = 0;
  */
 export const CARD_ASPECT = 5 / 4;
 
-export function columnsForWidth(_width: number): number {
-    // Three per row on every screen: the thumbnail carries the list, the caption is only a time.
-    return 3;
+/**
+ * Columns from the grid's own width, so the count follows the space it really has (the page caps
+ * its content width) rather than the window: three on a phone, up to six on a desktop. Cards keep
+ * their aspect ratio, so more columns means smaller cards, never a different shape.
+ */
+export function columnsForWidth(width: number): number {
+    if (width < 560) {
+        return 3;
+    }
+
+    if (width < 820) {
+        return 4;
+    }
+
+    if (width < 1000) {
+        return 5;
+    }
+
+    return 6;
 }
 
 export function cellWidthFor(width: number, columns: number): number {
