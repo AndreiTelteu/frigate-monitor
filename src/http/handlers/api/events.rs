@@ -130,6 +130,11 @@ fn canonical(filters: &Filters) -> String {
     push_list(&mut parts, "labels", &filters.labels);
     push_list(&mut parts, "sub_labels", &filters.sub_labels);
     push_list(&mut parts, "zones", &filters.zones);
+    push_list(
+        &mut parts,
+        "recognized_license_plate",
+        &filters.recognized_license_plates,
+    );
     push_number(&mut parts, "after", filters.after);
     push_number(&mut parts, "before", filters.before);
     push_number(&mut parts, "min_score", filters.min_score);
@@ -202,6 +207,7 @@ fn parse_filters(query: &str) -> Result<Filters, BTreeMap<String, Vec<String>>> 
     filters.labels = list(&pairs, "labels");
     filters.sub_labels = list(&pairs, "sub_labels");
     filters.zones = list(&pairs, "zones");
+    filters.recognized_license_plates = list(&pairs, "recognized_license_plate");
     filters.after = number(&pairs, "after", &mut errors);
     filters.before = number(&pairs, "before", &mut errors);
     filters.min_score = score(&pairs, "min_score", &mut errors);

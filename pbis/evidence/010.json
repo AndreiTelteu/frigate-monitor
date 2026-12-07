@@ -1,0 +1,12 @@
+{
+  "id": "010",
+  "criteriaSatisfied": true,
+  "result": "Search runs full text first and, only when that pass returns zero rows, falls back to pg_trgm through the %> commutator so the gin_trgm_ops index stays usable and a normal request pays nothing extra. Diacritics are handled in the database: unaccent is STABLE, so it is wrapped in an IMMUTABLE function with a pinned dictionary, and the generated tsvector and the trigram source text are built from exactly the same expression so the two indexes cannot drift. total and ETag use the same pass as the page. The plate filter uses equality against the partial index with the data ? key check the planner needs, switching to regex only when the value starts with ^ or contains regex metacharacters, and everything is parameter bound. Zones were already OR in PBI 009 via db::any over zones @> jsonb_build_array(...), planned as a BitmapOr on the jsonb_path_ops index; the existence operators would need a second jsonb_ops index and would seq-scan, so the behaviour was kept and covered with new tests. Nine new tests plus a measured p95 of 1.52ms full text and 3.06ms trigram on 10k rows.",
+  "limitations": "The migration rewrites events under ACCESS EXCLUSIVE to rebuild the generated columns, which is fine at current sizes but needs a maintenance window or a two-step migration before millions of rows. A malformed regex reaches PostgreSQL and returns 500 instead of 422, matching Frigate's behaviour but uncovered by a test. The plan at ~5M rows was not measured; only the specified 10k fixture. Right after a 10k bulk insert the GIN pending list makes the planner prefer a sequential scan, so the test folds it with gin_clean_pending_list as autovacuum would. The orchestrator's brief wrongly claimed zones were AND; PBI 009 already shipped OR and no behaviour changed.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "api_events_search"],
+    ["cargo", "test"]
+  ]
+}
