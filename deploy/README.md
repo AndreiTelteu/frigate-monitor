@@ -6,8 +6,9 @@ cache / locks / rate limit. Ambele stau în `docker-compose.yml` (rădăcina rep
 Redis **nu** este pe calea critică: dacă pică, aplicația merge în continuare fără cache.
 Postgres este singura stare de business.
 
-> Serviciile `app` (binarul Rust) și `nginx` (TLS, media/live, SSE) nu există încă în
-> compose — vin în PBI-urile de deployment. Până atunci aplicația rulează pe host.
+> Producția (app + nginx + Postgres + Redis, TLS, backup) stă în suprapunerea
+> `deploy/docker-compose.prod.yml`; instalarea și operarea sunt în `deploy/RUNBOOK.md`.
+> Acest fișier rămâne ghidul pentru dezvoltarea locală, unde aplicația rulează pe host.
 
 ---
 
@@ -218,8 +219,9 @@ nici cu cookie valid (Frigate rulează oricum cu rol `viewer`).
 
 ### 7.6 Rulare pe host, fără Docker (starea de azi)
 
-Serviciile `nginx` și **`app`** încă nu există în `docker-compose.yml` (vin în PBI-urile
-de deployment), deci `docker compose up nginx` nu e posibil. Cum se testează configul:
+Serviciile `nginx` și **`app`** există acum în suprapunerea de producție
+(`deploy/docker-compose.prod.yml`, vezi `deploy/RUNBOOK.md`), dar nu în
+`docker-compose.yml`-ul de dezvoltare. Pentru testarea configului pe host:
 
 1. Copiază `deploy/nginx.conf` într-un prefix temporar și înlocuiește **doar** numele
    de servicii compose (nu se rezolvă pe host) — plus portul, dacă 80 e ocupat:

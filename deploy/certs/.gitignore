@@ -1,0 +1,4 @@
+# Cheile private nu intră niciodată în git.
+*
+!.gitignore
+!README.md

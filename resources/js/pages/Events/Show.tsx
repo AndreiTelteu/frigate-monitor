@@ -12,12 +12,35 @@ import {
 
 import HlsPlayer from '../../components/player/HlsPlayer';
 import Scrubber from '../../components/player/Scrubber';
+import {
+    allowsRepeat,
+    seekMedia,
+    shortcutFor,
+    stepFrame,
+    type Shortcut,
+} from '../../components/player/keyboard';
+import {
+    MODE_INFO,
+    PLAYBACK_MODES,
+    clampPlaybackRate,
+    eventAtTime,
+    mediaEndAction,
+    modeActionAt,
+    nextRecordedEvent,
+    readStoredMode,
+    readStoredRate,
+    storeMode,
+    storeRate,
+    type ModeAction,
+    type PlaybackMode,
+} from '../../components/player/modes';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
 import ErrorState from '../../components/ui/ErrorState';
 import Skeleton from '../../components/ui/Skeleton';
 import AppLayout from '../../layouts/AppLayout';
+import { wallTime } from '../../lib/vod';
 
 import EventMeta from './EventMeta';
 import {
@@ -108,6 +131,37 @@ export default function Show(props: ShowPageProps) {
     const [video, setVideo] = createSignal<HTMLVideoElement | undefined>();
     const [manifestCount, setManifestCount] = createSignal(0);
     const [copyState, setCopyState] = createSignal<'idle' | 'copied' | 'failed'>('idle');
+
+    // Player preferences live in localStorage, like the live layout; PBI 025 unifies them under
+    // Settings. A blocked storage simply means the defaults for this visit.
+    const storage = (): Storage | null => {
+        try {
+            return typeof window === 'undefined' ? null : window.localStorage;
+        } catch {
+            return null;
+        }
+    };
+
+    const [mode, setModeState] = createSignal<PlaybackMode>(readStoredMode(storage()));
+    const [rate, setRate] = createSignal(clampPlaybackRate(readStoredRate(storage())));
+    const [muted, setMuted] = createSignal(true);
+
+    const changeMode = (next: PlaybackMode) => {
+        setModeState(next);
+        storeMode(storage(), next);
+    };
+
+    const changeRate = (next: number) => {
+        const clamped = clampPlaybackRate(next);
+
+        setRate(clamped);
+        storeRate(storage(), clamped);
+    };
+
+    /** Set when a range switch should start playing on its own (continuous mode). */
+    let autoplay = false;
+    /** Wall clock of the previous playback sample; `null` disables crossing detection once. */
+    let lastWall: number | null = null;
 
     const loadedRanges = new Map<number, RangeManifest>();
     const pendingRanges = new Map<number, Promise<RangeManifest | null>>();
@@ -292,6 +346,56 @@ export default function Show(props: ShowPageProps) {
         element.currentTime = seekOffset(marker.start_time, loaded.clips);
     };
 
+    const playTarget = async (target: ReviewMarker, rangeIndex: number) => {
+        const data = review();
+        const loaded = manifest();
+
+        if (!data || !loaded || switching()) {
+            return;
+        }
+
+        setNavError(null);
+
+        if (rangeIndex === loaded.rangeIndex) {
+            // The whole point: same manifest, one write, no Hls instance and no Inertia visit.
+            seekTo(target);
+            setSelected(target.id);
+            replaceEventUrl(target.id);
+            return;
+        }
+
+        // A review jump happens while the recording is playing; the new manifest must resume.
+        // A Next click while paused keeps the previous behaviour and stays paused.
+        const element = video();
+        autoplay = element !== undefined && !element.paused;
+        setSwitching(true);
+
+        try {
+            const next = await loadRange(data.camera, rangeIndex, data.ranges[rangeIndex]);
+
+            if (!next) {
+                autoplay = false;
+                setNavError('That range has no playable recording.');
+                return;
+            }
+
+            setManifest({
+                hlsUrl: next.hlsUrl,
+                clips: next.clips,
+                rangeIndex,
+                startAt: seekOffset(target.start_time, next.clips),
+            });
+            setManifestCount((count) => count + 1);
+            setSelected(target.id);
+            replaceEventUrl(target.id);
+        } catch (error) {
+            autoplay = false;
+            setNavError(message(error));
+        } finally {
+            setSwitching(false);
+        }
+    };
+
     const go = async (direction: -1 | 1) => {
         if (review.error) {
             return;
@@ -323,41 +427,198 @@ export default function Show(props: ShowPageProps) {
             return;
         }
 
-        setNavError(null);
+        await playTarget(plan.event, plan.rangeIndex);
+    };
 
-        if (plan.kind === 'in-range') {
-            // The whole point: same manifest, one write, no Hls instance and no Inertia visit.
-            seekTo(plan.event);
-            setSelected(plan.event.id);
-            replaceEventUrl(plan.event.id);
+    /** Review mode: the next event that actually has a recording, skipping the unrecorded ones. */
+    const advanceInReview = (from: ReviewMarker): boolean => {
+        const data = review();
+        const loaded = manifest();
+
+        if (!data || !loaded) {
+            return false;
+        }
+
+        const next = nextRecordedEvent(data.markers, data.ranges, from.id);
+
+        if (!next) {
+            return false;
+        }
+
+        void playTarget(next.event, next.rangeIndex);
+
+        return true;
+    };
+
+    /**
+     * Continuous mode: at the end of a manifest, load the next merged range. The header follows the
+     * first event of that range so the page never describes an event that has already finished.
+     */
+    const switchRange = async (
+        data: ReviewResponse,
+        rangeIndex: number,
+        range: { start: number; end: number },
+        startTime: number,
+        playWhenReady = false,
+    ) => {
+        if (switching()) {
             return;
         }
 
+        autoplay = playWhenReady;
         setSwitching(true);
 
         try {
-            const next = await loadRange(data.camera, plan.rangeIndex, data.ranges[plan.rangeIndex]);
+            const next = await loadRange(data.camera, rangeIndex, range);
 
             if (!next) {
-                setNavError('That range has no playable recording.');
+                autoplay = false;
                 return;
             }
 
             setManifest({
                 hlsUrl: next.hlsUrl,
                 clips: next.clips,
-                rangeIndex: plan.rangeIndex,
-                startAt: seekOffset(plan.event.start_time, next.clips),
+                rangeIndex,
+                startAt: seekOffset(startTime, next.clips),
             });
             setManifestCount((count) => count + 1);
-            setSelected(plan.event.id);
-            replaceEventUrl(plan.event.id);
+
+            const first = data.markers.find(
+                (marker) => marker.start_time >= range.start && marker.start_time <= range.end,
+            );
+
+            if (first) {
+                setSelected(first.id);
+                replaceEventUrl(first.id);
+            }
         } catch (error) {
+            autoplay = false;
             setNavError(message(error));
         } finally {
             setSwitching(false);
         }
     };
+
+    const continueRange = (element: HTMLVideoElement) => {
+        const data = review();
+        const loaded = manifest();
+
+        if (!data || !loaded) {
+            element.pause();
+            return;
+        }
+
+        const rangeIndex = loaded.rangeIndex + 1;
+        const range = data.ranges[rangeIndex];
+
+        if (!range) {
+            element.pause();
+            return;
+        }
+
+        void switchRange(data, rangeIndex, range, range.start, true);
+    };
+
+    const applyModeAction = (
+        element: HTMLVideoElement,
+        action: ModeAction,
+        event: ReviewMarker | null,
+    ) => {
+        switch (action.kind) {
+            case 'pause':
+                element.pause();
+                return;
+            case 'replay': {
+                const loaded = manifest();
+
+                if (!loaded) {
+                    element.pause();
+                    return;
+                }
+
+                element.currentTime = seekOffset(action.at, loaded.clips);
+                void Promise.resolve(element.play()).catch(() => undefined);
+                return;
+            }
+            case 'next-event':
+                if (!event || !advanceInReview(event)) {
+                    element.pause();
+                }
+                return;
+            default:
+                return;
+        }
+    };
+
+    const evaluateMode = (element: HTMLVideoElement) => {
+        const marker = currentMarker();
+        const loaded = manifest();
+
+        if (!marker || !loaded || element.paused) {
+            lastWall = null;
+            return;
+        }
+
+        const wall = wallTime(element.currentTime * 1000, loaded.clips);
+        const previous = lastWall;
+        // In Continuous mode the playhead drifts past `selected`; the mode must act on the event
+        // that is actually playing, not on the one the page was opened for.
+        const event = eventAtTime(review()?.markers ?? [], wall) ?? marker;
+
+        lastWall = wall;
+        applyModeAction(
+            element,
+            modeActionAt({
+                mode: mode(),
+                current: wall,
+                previous,
+                event,
+            }),
+            event,
+        );
+    };
+
+    const handleEnd = (element: HTMLVideoElement) => {
+        if (mode() === 'continuous') {
+            continueRange(element);
+            return;
+        }
+
+        const loaded = manifest();
+        const wall = loaded ? wallTime(element.currentTime * 1000, loaded.clips) : Number.NaN;
+        const event =
+            eventAtTime(review()?.markers ?? [], wall) ?? currentMarker();
+
+        applyModeAction(element, mediaEndAction(mode(), event ?? undefined), event);
+    };
+
+    createEffect(() => {
+        const element = video();
+
+        if (!element) {
+            return;
+        }
+
+        const onTimeUpdate = () => evaluateMode(element);
+        const onEnded = () => handleEnd(element);
+
+        element.addEventListener('timeupdate', onTimeUpdate);
+        element.addEventListener('ended', onEnded);
+
+        onCleanup(() => {
+            element.removeEventListener('timeupdate', onTimeUpdate);
+            element.removeEventListener('ended', onEnded);
+        });
+    });
+
+    // A new event, manifest or mode invalidates the previous sample: no stale crossing.
+    createEffect(() => {
+        currentId();
+        manifest();
+        mode();
+        lastWall = null;
+    });
 
     const openTimeline = () => {
         router.visit(timelineUrl(props.event.camera, props.event.start_time, props.event.id));
@@ -372,31 +633,99 @@ export default function Show(props: ShowPageProps) {
         }
     };
 
+    const togglePlayback = (element: HTMLVideoElement) => {
+        if (!element.paused) {
+            element.pause();
+            return;
+        }
+
+        void Promise.resolve(element.play()).catch(() => undefined);
+    };
+
+    const toggleFullscreen = () => {
+        if (document.fullscreenElement) {
+            void document.exitFullscreen?.().catch(() => undefined);
+            return;
+        }
+
+        const surface = video()?.closest('[data-player-surface]');
+
+        if (surface instanceof HTMLElement) {
+            void surface.requestFullscreen?.().catch(() => undefined);
+        }
+    };
+
+    const runShortcut = (shortcut: Shortcut) => {
+        const element = video();
+
+        switch (shortcut.kind) {
+            case 'toggle-play':
+                if (element) {
+                    togglePlayback(element);
+                }
+                return;
+            case 'seek':
+                if (element) {
+                    seekMedia(element, shortcut.seconds);
+                }
+                return;
+            case 'step-frame':
+                if (element) {
+                    stepFrame(element, shortcut.direction);
+                }
+                return;
+            case 'previous-event':
+                void go(-1);
+                return;
+            case 'next-event':
+                void go(1);
+                return;
+            case 'toggle-fullscreen':
+                toggleFullscreen();
+                return;
+            case 'toggle-mute':
+                setMuted((current) => !current);
+                return;
+            case 'set-rate':
+                changeRate(shortcut.rate);
+                return;
+        }
+    };
+
     onMount(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+            if (event.defaultPrevented) {
                 return;
             }
 
             const target = event.target as HTMLElement | null;
+            const shortcut = shortcutFor(event);
 
-            if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
-                return;
-            }
+            if (shortcut) {
+                if (event.repeat && !allowsRepeat(shortcut)) {
+                    return;
+                }
 
-            if (event.key === ']') {
+                // The player performs its own seeks while its group has focus and the scrubber
+                // owns arrows while the slider does; everything else works page-wide, including
+                // over a focused player control. Space on a button stays the button's.
+                const playerOwned =
+                    shortcut.kind === 'seek' || shortcut.kind === 'step-frame';
+
+                if (playerOwned && target?.closest('[data-player]')) {
+                    return;
+                }
+
+                // Space on a focused button activates that button; it must not also toggle play.
+                if (shortcut.kind === 'toggle-play' && target?.closest('button, a[href]')) {
+                    return;
+                }
+
                 event.preventDefault();
-                void go(1);
+                runShortcut(shortcut);
                 return;
             }
 
-            if (event.key === '[') {
-                event.preventDefault();
-                void go(-1);
-                return;
-            }
-
-            // The player handles its own keys (space, K, M) while it has focus.
             if (target?.closest('[data-player]')) {
                 return;
             }
@@ -532,8 +861,53 @@ export default function Show(props: ShowPageProps) {
                                                         src={loaded().hlsUrl}
                                                         startAt={loaded().startAt}
                                                         poster={posterUrl()}
-                                                        onReady={(element) => setVideo(element)}
+                                                        rate={rate()}
+                                                        onRateChange={changeRate}
+                                                        muted={muted()}
+                                                        onMutedChange={setMuted}
+                                                        onReady={(element) => {
+                                                            setVideo(element);
+
+                                                            if (autoplay) {
+                                                                autoplay = false;
+                                                                void Promise.resolve(element.play()).catch(
+                                                                    () => undefined,
+                                                                );
+                                                            }
+                                                        }}
                                                     />
+
+                                                    <div
+                                                        class="flex flex-wrap items-center gap-1.5 rounded-panel border border-line bg-surface px-3 py-2"
+                                                        role="group"
+                                                        aria-label="Playback mode"
+                                                    >
+                                                        <span class="mr-1 text-2xs tracking-[0.14em] text-fg-subtle uppercase">
+                                                            Mode
+                                                        </span>
+                                                        <For each={PLAYBACK_MODES}>
+                                                            {(value) => (
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant={
+                                                                        mode() === value
+                                                                            ? 'primary'
+                                                                            : 'secondary'
+                                                                    }
+                                                                    aria-pressed={
+                                                                        mode() === value ? 'true' : 'false'
+                                                                    }
+                                                                    title={MODE_INFO[value].description}
+                                                                    onClick={() => changeMode(value)}
+                                                                >
+                                                                    {MODE_INFO[value].label}
+                                                                </Button>
+                                                            )}
+                                                        </For>
+                                                        <span class="ml-auto text-2xs text-fg-subtle">
+                                                            {MODE_INFO[mode()].description}
+                                                        </span>
+                                                    </div>
 
                                                     <Scrubber
                                                         class="rounded-panel border border-line bg-surface px-3 py-2"
@@ -610,6 +984,12 @@ export default function Show(props: ShowPageProps) {
                                                         The buttons above move inside the loaded range; the
                                                         header links open a neighbouring event's own page,
                                                         and `[` / `]` step between events.
+                                                    </p>
+
+                                                    <p class="text-2xs text-fg-subtle">
+                                                        Space play/pause · ←/→ 5 s · Shift+←/→ 30 s ·
+                                                        `,`/`.` frame step · F fullscreen · M mute ·
+                                                        1/2/3/4 = 1×/1.5×/2×/4×.
                                                     </p>
 
                                                     <p class="font-mono text-2xs break-all text-fg-subtle">

@@ -1,0 +1,8 @@
+# Scripturile rulează în containere Linux; CRLF ar da „bad interpreter: /bin/sh^M”.
+*.sh text eol=lf
+
+# Fișierele citite de nginx/docker pe hostul de deploy.
+*.conf text eol=lf
+Dockerfile text eol=lf
+Dockerfile.dockerignore text eol=lf
+*.yml text eol=lf

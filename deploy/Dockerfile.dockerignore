@@ -1,0 +1,29 @@
+# deploy/Dockerfile.dockerignore — context redus pentru `docker build -f deploy/Dockerfile .`
+#
+# Docker folosește fișierul `<nume-dockerfile>.dockerignore` când există, deci nu e nevoie
+# de un .dockerignore în rădăcină (care ar fi ieșit din aria acestui PBI).
+#
+# Secrete și date locale: nu intră NICIODATĂ în contextul de build.
+.env
+.env.*
+!.env.example
+deploy/certs
+deploy/backups
+
+# Build-uri locale și dependențe: se regenerează în interiorul imaginii.
+.git
+.github
+.worktrees
+node_modules
+target
+public/build
+public/hot
+storage
+tests
+docs
+pbis
+.agents
+
+# Zgomot specific Windows.
+desktop.ini
+Thumbs.db

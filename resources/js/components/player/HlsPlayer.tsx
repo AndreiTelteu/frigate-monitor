@@ -1,10 +1,23 @@
 import Hls from 'hls.js';
-import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, splitProps } from 'solid-js';
+import {
+    For,
+    Show,
+    createEffect,
+    createSignal,
+    createUniqueId,
+    onCleanup,
+    onMount,
+    splitProps,
+    untrack,
+} from 'solid-js';
 
 import { cx } from '../../lib/classes';
 import Button from '../ui/Button';
 import ErrorState from '../ui/ErrorState';
 import Select from '../ui/Select';
+
+import { allowsRepeat, seekMedia, shortcutFor, stepFrame } from './keyboard';
+import { PLAYBACK_RATES, clampPlaybackRate } from './modes';
 
 /**
  * A VOD player that starts at an exact manifest offset.
@@ -20,14 +33,18 @@ export type HlsPlayerProps = {
     startAt?: number;
     poster?: string;
     onReady?: (video: HTMLVideoElement, hls?: Hls) => void;
+    /** Controlled speed; the player keeps its own choice when this is omitted. */
+    rate?: number;
+    onRateChange?: (rate: number) => void;
+    /** Controlled mute; the player keeps its own choice when this is omitted. */
+    muted?: boolean;
+    onMutedChange?: (muted: boolean) => void;
     class?: string;
 };
 
 const NETWORK_RETRY_LIMIT = 2;
 const NETWORK_RETRY_BASE_DELAY_MS = 500;
 const MEDIA_RECOVERY_LIMIT = 1;
-
-const PLAYBACK_RATES = [0.5, 1, 1.5, 2, 4];
 
 /** The browser cannot decode these codecs, so retrying cannot help. */
 const INCOMPATIBLE_CODEC_DETAILS: ReadonlySet<string> = new Set<string>([
@@ -52,25 +69,57 @@ type Phase = 'loading' | 'ready' | 'error';
 type PlayerError = { title: string; message: string; details?: string };
 
 export default function HlsPlayer(props: HlsPlayerProps) {
-    const [local] = splitProps(props, ['src', 'startAt', 'poster', 'onReady', 'class']);
+    const [local] = splitProps(props, [
+        'src',
+        'startAt',
+        'poster',
+        'onReady',
+        'rate',
+        'onRateChange',
+        'muted',
+        'onMutedChange',
+        'class',
+    ]);
 
     let video!: HTMLVideoElement;
-    // The element survives an instance recreation, but a MediaSource load resets `playbackRate`
-    // to the default, so both choices are captured in cleanup and re-applied after the attach.
-    let preservedRate = 1;
-    let preservedMuted = true;
+    let surface!: HTMLDivElement;
 
     const [phase, setPhase] = createSignal<Phase>('loading');
     const [error, setError] = createSignal<PlayerError | null>(null);
     const [playing, setPlaying] = createSignal(false);
-    const [muted, setMuted] = createSignal(true);
-    const [rate, setRate] = createSignal(1);
+    const [ownMuted, setOwnMuted] = createSignal(true);
+    const [ownRate, setOwnRate] = createSignal(1);
     const [retryKey, setRetryKey] = createSignal(0);
+    const [fullscreen, setFullscreen] = createSignal(false);
+    const [pip, setPip] = createSignal(false);
 
     const speedLabelId = createUniqueId();
 
+    const rate = () => local.rate ?? ownRate();
+    const muted = () => local.muted ?? ownMuted();
+
+    const changeRate = (value: number) => {
+        const next = clampPlaybackRate(value);
+
+        setOwnRate(next);
+        local.onRateChange?.(next);
+    };
+
+    const changeMuted = (value: boolean) => {
+        setOwnMuted(value);
+        local.onMutedChange?.(value);
+    };
+
     let native = false;
     let nativeStart: number | undefined;
+
+    // A new MediaSource resets both properties to their defaults, so the user's choices are
+    // re-applied after every attach. `untrack` is essential: a reactive read here would make the
+    // Hls effect depend on the speed and recreate the instance on every change.
+    const applyChoices = () => {
+        video.playbackRate = untrack(rate);
+        video.muted = untrack(muted);
+    };
 
     createEffect(() => {
         const src = local.src;
@@ -89,11 +138,10 @@ export default function HlsPlayer(props: HlsPlayerProps) {
             if (retryKey() > 0) {
                 video.load();
             }
+            applyChoices();
 
             local.onReady?.(video);
             onCleanup(() => {
-                preservedRate = video.playbackRate;
-                preservedMuted = video.muted;
                 // A detached <video> keeps playing; resetting the source is what stops it.
                 video.pause();
                 video.removeAttribute('src');
@@ -109,11 +157,6 @@ export default function HlsPlayer(props: HlsPlayerProps) {
         let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
         const hls = new Hls(hlsConfig(startAt));
-
-        const applyPreserved = () => {
-            video.playbackRate = preservedRate;
-            video.muted = preservedMuted;
-        };
 
         const fail = (title: string, message: string, details?: string) => {
             setPhase('error');
@@ -175,18 +218,15 @@ export default function HlsPlayer(props: HlsPlayerProps) {
         });
 
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
-            applyPreserved();
+            applyChoices();
             local.onReady?.(video, hls);
         });
 
         hls.loadSource(src);
         hls.attachMedia(video);
-        applyPreserved();
+        applyChoices();
 
         onCleanup(() => {
-            preservedRate = video.playbackRate;
-            preservedMuted = video.muted;
-
             if (retryTimer !== undefined) {
                 clearTimeout(retryTimer);
             }
@@ -195,12 +235,31 @@ export default function HlsPlayer(props: HlsPlayerProps) {
         });
     });
 
+    // The player is the only writer of `playbackRate` and `muted`, so the element's
+    // `ratechange`/`volumechange` are deliberately not mirrored back: `attachMedia` transiently
+    // resets them and would erase the chosen values before `applyChoices` restores them.
     createEffect(() => {
         video.playbackRate = rate();
     });
 
     createEffect(() => {
         video.muted = muted();
+    });
+
+    onMount(() => {
+        const syncFullscreen = () => setFullscreen(document.fullscreenElement === surface);
+        const enteredPip = () => setPip(true);
+        const leftPip = () => setPip(false);
+
+        document.addEventListener('fullscreenchange', syncFullscreen);
+        video.addEventListener('enterpictureinpicture', enteredPip);
+        video.addEventListener('leavepictureinpicture', leftPip);
+
+        onCleanup(() => {
+            document.removeEventListener('fullscreenchange', syncFullscreen);
+            video.removeEventListener('enterpictureinpicture', enteredPip);
+            video.removeEventListener('leavepictureinpicture', leftPip);
+        });
     });
 
     const togglePlayback = () => {
@@ -219,7 +278,35 @@ export default function HlsPlayer(props: HlsPlayerProps) {
         });
     };
 
-    const toggleMute = () => setMuted((current) => !current);
+    const toggleMute = () => changeMuted(!muted());
+
+    const toggleFullscreen = () => {
+        if (document.fullscreenElement) {
+            void document.exitFullscreen?.().catch(() => undefined);
+            return;
+        }
+
+        void surface.requestFullscreen?.().catch(() => undefined);
+    };
+
+    const pipAvailable = () =>
+        typeof document !== 'undefined' &&
+        document.pictureInPictureEnabled === true &&
+        typeof video?.requestPictureInPicture === 'function';
+
+    const togglePip = async () => {
+        try {
+            if (document.pictureInPictureElement) {
+                await document.exitPictureInPicture?.();
+                return;
+            }
+
+            await video.requestPictureInPicture?.();
+        } catch {
+            // PiP is a convenience: a refusal (no user gesture, DRM, an embedded webview) leaves
+            // normal playback untouched, so it does not deserve an error panel.
+        }
+    };
 
     const retry = () => {
         setError(null);
@@ -229,29 +316,49 @@ export default function HlsPlayer(props: HlsPlayerProps) {
 
     return (
         <div
+            ref={surface}
             class={cx('overflow-hidden rounded-panel border border-line bg-black', local.class)}
             role="group"
             aria-label="Recording player"
             aria-busy={phase() === 'loading'}
+            aria-keyshortcuts="Space K M ArrowLeft ArrowRight 1 2 3 4"
+            data-player-surface="true"
             tabindex="0"
-            aria-keyshortcuts="Space K M"
             onKeyDown={(event) => {
                 if (event.target !== event.currentTarget) {
                     return;
                 }
 
-                const key = event.key.toLowerCase();
+                const shortcut = shortcutFor(event);
 
-                if (event.key === ' ' || key === 'k') {
-                    event.preventDefault();
-                    togglePlayback();
+                if (!shortcut || (event.repeat && !allowsRepeat(shortcut))) {
                     return;
                 }
 
-                if (key === 'm') {
-                    event.preventDefault();
-                    toggleMute();
+                switch (shortcut.kind) {
+                    case 'toggle-play':
+                        togglePlayback();
+                        break;
+                    case 'toggle-mute':
+                        toggleMute();
+                        break;
+                    case 'set-rate':
+                        changeRate(shortcut.rate);
+                        break;
+                    case 'seek':
+                        seekMedia(video, shortcut.seconds);
+                        break;
+                    case 'step-frame':
+                        stepFrame(video, shortcut.direction);
+                        break;
+                    default:
+                        // Fullscreen and prev/next belong to the page, which owns the surface and
+                        // the event list; leaving them unhandled lets the window listener act.
+                        return;
                 }
+
+                event.preventDefault();
+                event.stopPropagation();
             }}
         >
             <div class="relative">
@@ -286,8 +393,6 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                             setPhase('loading');
                         }
                     }}
-                    onRateChange={() => setRate(video.playbackRate)}
-                    onVolumeChange={() => setMuted(video.muted)}
                     onError={() => {
                         if (!native) {
                             return;
@@ -345,7 +450,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                     <Button
                         variant="ghost"
                         size="sm"
-                        aria-label="Mute"
+                        aria-label={muted() ? 'Mute' : 'Unmute'}
                         aria-pressed={muted()}
                         onClick={toggleMute}
                     >
@@ -357,15 +462,40 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                         <div class="w-20">
                             <Select
                                 class="h-8 py-1 pr-7 text-xs"
-                                value={String(rate())}
                                 aria-labelledby={speedLabelId}
-                                onChange={(event) => setRate(Number(event.currentTarget.value))}
+                                onChange={(event) => changeRate(Number(event.currentTarget.value))}
                             >
                                 <For each={PLAYBACK_RATES}>
-                                    {(value) => <option value={String(value)}>{value}×</option>}
+                                    {(value) => (
+                                        <option value={String(value)} selected={value === rate()}>
+                                            {value}×
+                                        </option>
+                                    )}
                                 </For>
                             </Select>
                         </div>
+
+                        <Show when={pipAvailable()}>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={pip() ? 'Exit picture in picture' : 'Picture in picture'}
+                                aria-pressed={pip()}
+                                onClick={() => void togglePip()}
+                            >
+                                <span aria-hidden="true">⧉</span>
+                            </Button>
+                        </Show>
+
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={fullscreen() ? 'Exit fullscreen' : 'Fullscreen'}
+                            aria-pressed={fullscreen()}
+                            onClick={toggleFullscreen}
+                        >
+                            <span aria-hidden="true">⛶</span>
+                        </Button>
                     </div>
                 </div>
             </Show>

@@ -1,0 +1,14 @@
+{
+  "id": "024",
+  "criteriaSatisfied": true,
+  "result": "GET /api/health now aggregates real probes instead of echoing the sync map: Frigate (/api/version with a true/false/null compatible flag), Redis, go2rtc, sync state with an age and a stale flag, a cached watermark from sync_cursors, and a capabilities block. Probes run concurrently with short budgets, so a Frigate that takes 10s still yields a 200 in about 1.5s. A restart is not reported as healthy: when servers are configured but no cycle has reported in this process the state is starting, and the banner says cached events are being shown; stale catches a worker that died without recording a failure. Banners are decided in lib/health.ts and rendered in the shell in-flow, sourced from a 15s poll rather than SSE, because sync.status never arrives at all if the worker is dead. Probe failures return stable reason codes, never URLs or transport errors. Verified live: frigate ok version 0.18.4-e078001 at 221ms, redis and go2rtc ok, sync ok with a 13s-old cycle and a real cached watermark.",
+  "limitations": "Capabilities are exposed but not yet enforced: the payload offers exactSeek and timeline and the banner says they are disabled, yet the player pages and src/player were owned by another agent, so the consumer still has to read capabilities before offering exact seek. The Events page renders its own sync banner from its serverStatus prop, so that page can show two sync notices. No visual verification of the banners (no Playwright in the repo), although the built chunk contains the strings and the endpoint. A persisted per-cycle heartbeat would beat the sync_cursors watermark but would need a migration, which was out of scope. Each health request builds a short-timeout client with no cache, deliberately so a just-fixed outage is not hidden, at the cost of a few calls every 15s per open tab.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"]
+  ]
+}

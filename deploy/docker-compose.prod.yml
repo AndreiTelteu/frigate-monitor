@@ -1,0 +1,119 @@
+# deploy/docker-compose.prod.yml — stack-ul de producție (PBI 031).
+#
+# NU se rulează singur: se suprapune peste docker-compose.yml din rădăcină, care ține
+# definițiile de bază pentru postgres/redis și volumele `pgdata`/`redisdata`.
+#
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+#
+# Ce adaugă/schimbă față de scheletul de dezvoltare:
+#   * `app`  — binarul Rust, construit din deploy/Dockerfile, fără port public;
+#   * `nginx`— TLS + HSTS, singurul serviciu publicat (8443/443 + redirect din 8088/80);
+#   * postgres — fără port publicat; parola vine obligatoriu din .env (fără CHANGE_ME);
+#   * logging cu rotație pe toate serviciile și restart policy.
+#
+# Frigate rulează separat (host sau alt compose). Numele `frigate` din deploy/nginx.prod.conf
+# și din FRIGATE_URL se rezolvă prin `host-gateway` către portul 5000 publicat de Frigate pe
+# host. Dacă Frigate nu publică 5000, vezi RUNBOOK §3.4.
+
+name: frigate-monitor
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    # Producție: baza nu se publică deloc. Backups și psql rulează prin `compose exec`.
+    # `!reset` anulează maparea 127.0.0.1:5432 moștenită din docker-compose.yml.
+    ports: !reset []
+    environment:
+      # Fără fallback: un deploy cu CHANGE_ME trebuie să eșueze la `config`, nu la primul login.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD lipsește din .env}
+    restart: unless-stopped
+    logging: *default-logging
+
+  redis:
+    # Fără port publicat (moștenit din baza compose), maxmemory 256mb + allkeys-lru.
+    restart: unless-stopped
+    logging: *default-logging
+
+  app:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: frigate-monitor/app:${APP_IMAGE_TAG:-local}
+    env_file:
+      # Relativ la directorul proiectului (rădăcina repo-ului), ca în compose-ul de bază.
+      - .env
+    environment:
+      # Producție: fără debug, fără pagina /_design, migrări cu --force.
+      APP_ENV: production
+      APP_DEBUG: "false"
+      # Containerul ascultă pe toate interfețele; doar nginx îl poate atinge (expose).
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      # Host-urile interne din rețeaua compose, nu cele din .env (care sunt pentru host).
+      DATABASE_URL: postgres://frigate_monitor:${DB_PASSWORD:?DB_PASSWORD lipsește din .env}@postgres:5432/frigate_monitor
+      DB_URL: postgres://frigate_monitor:${DB_PASSWORD:?DB_PASSWORD lipsește din .env}@postgres:5432/frigate_monitor
+      REDIS_URL: redis://redis:6379
+      # Playback-ul memorează timeline-urile 10 s în store-ul implicit; în producție acesta
+      # e Redis (src/player/source.rs). Un Redis picat e cache miss, nu eroare.
+      CACHE_STORE: redis
+      # TimeZone::system() din aplicație = granițele zilei în timeline.
+      TZ: ${TZ:-Europe/Bucharest}
+    # `frigate:5000` (FRIGATE_URL) trebuie să se rezolve și din container.
+    extra_hosts:
+      - "frigate:host-gateway"
+    expose:
+      - "8080"
+    volumes:
+      - app_storage:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    # Shutdown-ul aplicației așteaptă până la SERVER_SHUTDOWN_TIMEOUT (20 s).
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *default-logging
+
+  nginx:
+    image: nginx:1.30-alpine
+    ports:
+      # TLS: singurul port public. 8443 în loc de 443 ca să nu ceară root pe host;
+      # schimbi portul în ambele locuri: aici și în redirectul din deploy/nginx.prod.conf.
+      # BIND_ADDR limitează ascultarea la interfața LAN/VPN (ex. 192.168.1.10 sau 10.8.0.1);
+      # implicit 0.0.0.0, dar firewall-ul hostului rămâne obligatoriu (RUNBOOK §9).
+      - "${BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-8443}:443"
+      # HTTP doar pentru redirect la HTTPS (nu servește conținut).
+      - "${BIND_ADDR:-0.0.0.0}:${HTTP_PORT:-8088}:80"
+    volumes:
+      - ./deploy/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    extra_hosts:
+      - "frigate:host-gateway"
+    healthcheck:
+      # busybox nc din nginx:alpine: verifică doar că listener-ul TLS e deschis.
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 443 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    logging: *default-logging
+
+volumes:
+  # Loguri/sesiuni/uploaduri ocazionale. Datele de business sunt în pgdata.
+  app_storage:

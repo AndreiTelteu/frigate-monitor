@@ -1,0 +1,3 @@
+# Dump-urile pot conține date personale (note, email-uri, credențiale Frigate criptate).
+*
+!.gitignore

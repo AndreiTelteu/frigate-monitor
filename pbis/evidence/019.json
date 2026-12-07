@@ -1,0 +1,12 @@
+{
+  "id": "019",
+  "criteriaSatisfied": true,
+  "result": "Four playback modes (Single, Review, Continuous, Loop) are decided from the event under the playhead rather than the last selected one, so changing mode after continuous playback acts on what is actually playing. Review jumps at wall end_time + 2s to the next recorded event and skips events that fall in recording holes; Continuous never cuts on event boundaries and chains the next merged range; Single pauses at the boundary; Loop seeks back to the event start. A complete keymap with a text-entry guard, repeat policy, clamped seek and frame step drives the player, and mode plus rate persist in localStorage. The player is the sole writer of playbackRate and muted and re-applies the choice after every MediaSource attach. Two real bugs were found live and fixed: the speed select showed 0.5x while the video ran at 1x because Solid set value before For created the options, and a controlled rate was overwritten at MANIFEST_PARSED by the initial preserved value.",
+  "limitations": "Frame step is 1/30s because the playback payload carries no fps. Fullscreen is wired (both F and the button call requestFullscreen on the player surface) but the automation browser blocks the transition with a permissions error, so it was not seen rendering. Continuous range-end chaining and Review skipping an unrecorded event are covered by unit tests only. The keyboard tests live in components/player/keyboard.test.ts rather than the lib path the PBI names, because lib was outside that agent's scope. The accessibility deep pass remains PBI 029.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"],
+    ["cargo", "test"]
+  ]
+}

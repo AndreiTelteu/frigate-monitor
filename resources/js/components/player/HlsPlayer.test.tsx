@@ -195,6 +195,79 @@ describe('HlsPlayer', () => {
         expect(video.muted).toBe(false);
     });
 
+    it('accepts a controlled rate and mute and reports every change', async () => {
+        const [rate, setRate] = createSignal(1);
+        const [muted, setMuted] = createSignal(true);
+
+        render(
+            () => (
+                <HlsPlayer
+                    src="https://nvr.test/one.m3u8"
+                    rate={rate()}
+                    onRateChange={setRate}
+                    muted={muted()}
+                    onMutedChange={setMuted}
+                />
+            ),
+        );
+
+        const video = videoElement();
+
+        setRate(4);
+        await settle();
+
+        expect(video.playbackRate).toBe(4);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+        await settle();
+
+        expect(muted()).toBe(false);
+        expect(video.muted).toBe(false);
+
+        fireEvent.change(screen.getByLabelText('Speed'), { target: { value: '0.5' } });
+        await settle();
+
+        expect(rate()).toBe(0.5);
+        expect(video.playbackRate).toBe(0.5);
+    });
+
+    it('re-applies the chosen speed and mute when the manifest parser resets them', async () => {
+        const [rate, setRate] = createSignal(1);
+        const [muted, setMuted] = createSignal(true);
+
+        render(
+            () => (
+                <HlsPlayer
+                    src="https://nvr.test/one.m3u8"
+                    rate={rate()}
+                    onRateChange={setRate}
+                    muted={muted()}
+                    onMutedChange={setMuted}
+                />
+            ),
+        );
+
+        const video = videoElement();
+        const instance = instances()[0];
+
+        // A stored preference is read before the media element has any data.
+        setRate(2);
+        setMuted(false);
+        await settle();
+
+        expect(video.playbackRate).toBe(2);
+        expect(video.muted).toBe(false);
+
+        // The MediaSource attach resets both; MANIFEST_PARSED must restore the user's choice.
+        video.playbackRate = 1;
+        video.muted = true;
+        instance.emit(hls.MockHls.Events.MANIFEST_PARSED, { type: '', details: '' });
+        await settle();
+
+        expect(video.playbackRate).toBe(2);
+        expect(video.muted).toBe(false);
+    });
+
     it('retries a network error with backoff, at most twice', async () => {
         vi.useFakeTimers();
         render(() => <HlsPlayer src="https://nvr.test/one.m3u8" />);

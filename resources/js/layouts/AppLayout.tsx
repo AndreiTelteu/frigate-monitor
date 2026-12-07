@@ -1,8 +1,10 @@
 import { Link, usePage } from 'inertia-adapter-solid';
-import { For, type JSX } from 'solid-js';
+import { For, Show, onCleanup, onMount, type JSX } from 'solid-js';
 
 import { cx } from '../lib/classes';
+import { createHealthMonitor, healthBanners, type BannerTone } from '../lib/health';
 import Button from '../components/ui/Button';
+import Badge from '../components/ui/Badge';
 
 type SharedProps = {
     name?: string;
@@ -15,8 +17,23 @@ const NAV: Array<{ href: string; label: string }> = [
     { href: '/settings', label: 'Settings' },
 ];
 
+/** The banner's frame and its badge tone; `info` is a degradation that blocks nothing. */
+const BANNER_STYLES: Record<BannerTone, { frame: string; badge: 'danger' | 'warning' | 'info' }> = {
+    danger: { frame: 'border-danger/40 bg-danger/8', badge: 'danger' },
+    warning: { frame: 'border-warning/40 bg-warning/8', badge: 'warning' },
+    info: { frame: 'border-line bg-surface/60', badge: 'info' },
+};
+
 export default function AppLayout(props: { children: JSX.Element }) {
     const page = usePage<SharedProps>();
+
+    // `/api/health` is cheap and bounded server-side; polling it here means a Frigate outage or a
+    // stopped worker is visible on every page, not only where a page happens to render a status.
+    const health = createHealthMonitor();
+    const banners = () => healthBanners(health.report());
+
+    onMount(() => health.start());
+    onCleanup(() => health.stop());
 
     const path = () => page.url.split('?')[0];
     const isActive = (href: string) => {
@@ -71,6 +88,29 @@ export default function AppLayout(props: { children: JSX.Element }) {
                     </span>
                 </div>
             </header>
+
+            {/* Degradations sit under the header, in flow: they explain stale data without blocking
+                navigation — cached events stay reachable while Frigate is away. */}
+            <Show when={banners().length > 0}>
+                <div class="border-b border-line bg-surface/40">
+                    <div class="mx-auto flex w-full max-w-[1200px] flex-col gap-2 px-4 py-2 sm:px-6">
+                        <For each={banners()}>
+                            {(banner) => (
+                                <div
+                                    class={cx(
+                                        'flex flex-wrap items-center gap-2 rounded-panel border px-3 py-2',
+                                        BANNER_STYLES[banner.tone].frame,
+                                    )}
+                                    role={banner.tone === 'danger' ? 'alert' : 'status'}
+                                >
+                                    <Badge tone={BANNER_STYLES[banner.tone].badge}>{banner.title}</Badge>
+                                    <p class="text-xs text-fg-muted">{banner.detail}</p>
+                                </div>
+                            )}
+                        </For>
+                    </div>
+                </div>
+            </Show>
 
             <main id="main" tabindex="-1" class="mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 sm:px-6">
                 {props.children}
