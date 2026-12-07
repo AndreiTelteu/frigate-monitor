@@ -43,7 +43,7 @@ describe('settings preferences', () => {
 
         expect(preferences).toEqual({
             layout: '2x2',
-            mode: 'review',
+            mode: 'continuous',
             rate: 1,
             muted: DEFAULT_MUTED,
             defaultCamera: null,
@@ -94,7 +94,7 @@ describe('settings preferences', () => {
 
         expect(preferences.rate).toBe(4);
         expect(preferences.layout).toBe('2x2');
-        expect(preferences.mode).toBe('review');
+        expect(preferences.mode).toBe('continuous');
     });
 
     it('drops a default camera that no longer exists', () => {
@@ -145,7 +145,7 @@ describe('settings preferences', () => {
         expect(storage.data.size).toBe(0);
         expect(readPreferences(storage, ['curte'])).toEqual({
             layout: '2x2',
-            mode: 'review',
+            mode: 'continuous',
             rate: 1,
             muted: false,
             defaultCamera: null,

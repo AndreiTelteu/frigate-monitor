@@ -17,7 +17,12 @@ export const PLAYBACK_MODES = ['single', 'review', 'continuous', 'loop'] as cons
 
 export type PlaybackMode = (typeof PLAYBACK_MODES)[number];
 
-export const DEFAULT_MODE: PlaybackMode = 'review';
+/**
+ * `Continuous` plays the recording to its last frame and on into the next range. `Review` stops
+ * 2 s after the event ends, which on a padded clip left the last 5–7% of the bar unplayed and read
+ * as a player that quits early.
+ */
+export const DEFAULT_MODE: PlaybackMode = 'continuous';
 
 /** Two seconds after the event ends is enough to see its exit, and far below a 10 s segment. */
 export const REVIEW_END_GRACE_SECONDS = 2;

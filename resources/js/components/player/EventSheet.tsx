@@ -1,7 +1,7 @@
 import { Link } from 'inertia-adapter-solid';
 import { Show, createEffect, createResource, createSignal, createUniqueId, on } from 'solid-js';
 
-import { fetchReview, markerById, seekOffset, type ReviewResponse } from '../../pages/Events/detail';
+import { eventSeek, fetchReview, markerById, type ReviewResponse } from '../../pages/Events/detail';
 import { formatFriendlyMoment, t } from '../../i18n';
 import { labelName } from '../../lib/labels';
 import ErrorState from '../ui/ErrorState';
@@ -144,7 +144,7 @@ export default function EventSheet(props: { eventId: string | null; onClose: () 
                                         >
                                             <HlsPlayer
                                                 src={data().hlsUrl}
-                                                startAt={seekOffset(
+                                                startAt={eventSeek(
                                                     marker()?.start_time ?? data().range.start,
                                                     clips(),
                                                 )}

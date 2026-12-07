@@ -526,7 +526,7 @@ function EventCard(props: EventCardProps) {
                 />
             </Show>
 
-            <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pt-8 pb-2">
+            <div class="on-media pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pt-8 pb-2">
                 <span class="sr-only">{labelName(props.event.label)} </span>
                 <p class="truncate text-sm font-semibold text-white">
                     {formatHour(props.event.start_time)}
@@ -536,7 +536,7 @@ function EventCard(props: EventCardProps) {
                 </p>
             </div>
             <Show when={live()}>
-                <Badge tone="warning" class="absolute top-2 left-2 bg-black/60">
+                <Badge tone="warning" class="on-media absolute top-2 left-2 bg-black/60">
                     {t('events.card.live')}
                 </Badge>
             </Show>

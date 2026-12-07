@@ -98,7 +98,7 @@ export default function Dialog(props: DialogProps) {
                 <button
                     type="button"
                     aria-label={t('common.closeDialog')}
-                    class="-mt-1 -mr-1 grid size-7 shrink-0 place-items-center rounded-control text-fg-subtle transition-colors hover:bg-white/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    class="-mt-1 -mr-1 grid size-7 shrink-0 place-items-center rounded-control text-fg-subtle transition-colors hover:bg-tint hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     onClick={() => local.onClose()}
                 >
                     <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" class="size-4">

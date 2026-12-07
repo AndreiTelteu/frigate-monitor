@@ -44,7 +44,7 @@ export default function ErrorState(props: ErrorStateProps) {
             </Show>
             {local.children}
             <Show when={local.details}>
-                <pre class="mt-3 overflow-x-auto rounded-control bg-black/40 p-3 text-xs text-fg-muted">
+                <pre class="mt-3 overflow-x-auto rounded-control bg-surface-raised p-3 text-xs text-fg-muted">
                     {local.details}
                 </pre>
             </Show>

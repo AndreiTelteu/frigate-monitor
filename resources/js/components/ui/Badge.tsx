@@ -8,7 +8,7 @@ const BASE =
     'inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap';
 
 const TONES: Record<BadgeTone, string> = {
-    neutral: 'border-line-strong bg-white/5 text-fg-muted',
+    neutral: 'border-line-strong bg-tint text-fg-muted',
     accent: 'border-accent/40 bg-accent/15 text-accent-strong',
     success: 'border-success/40 bg-success/15 text-success',
     warning: 'border-warning/40 bg-warning/15 text-warning',

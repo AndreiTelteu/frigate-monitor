@@ -13,6 +13,7 @@
  * the review cushion lives.
  */
 
+import { eventAtTime, type RecordedEvent } from '../../components/player/modes';
 import { manifestTime, type TimelineClip } from '../../lib/vod';
 import { formatUnit, t } from '../../i18n';
 import { locateRange, type MergedRange } from '../../lib/ranges';
@@ -152,6 +153,33 @@ export function seekOffset(
     cushion: number = SEEK_CUSHION_SECONDS,
 ): number {
     return manifestTime(startTime, clips) / 1000 + cushion;
+}
+
+/** The recording pad before an event: showing it lets a viewer see what led up to the detection. */
+export const EVENT_LEAD_SECONDS = 4;
+
+/**
+ * Where to start playing an event: a few seconds before it, not on its first detection frame.
+ * Starting exactly at the event start skipped the lead-in, which on a short clip is several percent
+ * of the bar and looked like the video had already jumped ahead.
+ */
+export function eventSeek(startTime: number, clips: readonly TimelineClip[]): number {
+    return Math.max(0, seekOffset(startTime, clips, -EVENT_LEAD_SECONDS));
+}
+
+/**
+ * The event a playback mode must act on at wall time `wall`.
+ *
+ * Playback starts `EVENT_LEAD_SECONDS` before an event, so during that lead-in the latest event
+ * that has already started is the *previous* one. Looking that far ahead makes the lead-in belong
+ * to the event it leads into: otherwise review mode would see the previous event's end threshold
+ * already passed, jump back to this event's start, and loop without ever playing it.
+ */
+export function playingEventAt<T extends RecordedEvent>(
+    markers: readonly T[],
+    wall: number,
+): T | null {
+    return eventAtTime(markers, wall + EVENT_LEAD_SECONDS);
 }
 
 /** The marker with this id, or `null` when the review window does not contain it. */

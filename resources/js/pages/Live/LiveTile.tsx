@@ -367,7 +367,7 @@ export default function LiveTile(props: LiveTileProps) {
                 </div>
             </Show>
 
-            <header class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-3 py-2">
+            <header class="on-media pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-3 py-2">
                 <span class="truncate text-sm font-medium text-white">{name()}</span>
 
                 <Show when={readyMs()}>
@@ -394,7 +394,7 @@ export default function LiveTile(props: LiveTileProps) {
                 </Show>
             </header>
 
-            <footer class="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 py-2">
+            <footer class="on-media absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 py-2">
                 <Button
                     size="sm"
                     variant="ghost"

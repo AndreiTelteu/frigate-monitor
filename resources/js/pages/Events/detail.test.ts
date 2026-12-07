@@ -16,9 +16,12 @@ import type { TimelineClip } from '../../lib/vod';
 import {
     durationLabel,
     eventIdFromUrl,
+    eventSeek,
     eventUrl,
     markerById,
     planNavigation,
+    playingEventAt,
+    EVENT_LEAD_SECONDS,
     replaceEventUrl,
     seekOffset,
     timelineUrl,
@@ -129,6 +132,39 @@ describe('seekOffset', () => {
         const clips = [clip(100, 10_000)];
 
         expect(seekOffset(90, clips)).toBe(SEEK_CUSHION_SECONDS);
+    });
+});
+
+describe('eventSeek', () => {
+    it('starts the lead-in seconds before the event (the lead-in replaces the cushion)', () => {
+        const clips = [clip(100, 60_000)];
+
+        expect(eventSeek(130, clips)).toBeCloseTo(30 - EVENT_LEAD_SECONDS, 6);
+    });
+
+    it('never goes before the start of the manifest', () => {
+        const clips = [clip(100, 60_000)];
+
+        expect(eventSeek(101, clips)).toBe(0);
+        expect(eventSeek(50, clips)).toBe(0);
+    });
+});
+
+describe('playingEventAt', () => {
+    const markers: ReviewMarker[] = [
+        { id: 'a', start_time: 100, end_time: 110, label: 'person' },
+        { id: 'b', start_time: 118, end_time: 130, label: 'person' },
+    ];
+
+    it('gives the lead-in to the event it leads into, not the one before it', () => {
+        // Playback of `b` starts at 118 - 4 = 114: past a's end + 2 s review threshold (112).
+        expect(playingEventAt(markers, 114)?.id).toBe('b');
+        expect(playingEventAt(markers, 111)?.id).toBe('a');
+    });
+
+    it('keeps the current event until the next one is within the lead-in', () => {
+        expect(playingEventAt(markers, 105)?.id).toBe('a');
+        expect(playingEventAt(markers, 90)).toBeNull();
     });
 });
 

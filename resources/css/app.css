@@ -15,7 +15,9 @@
  * `border-line`, `rounded-panel`, `shadow-panel`, `text-2xs`, ...) and is also emitted
  * as a CSS custom property, so primitives can use either form.
  *
- * Dark is the only theme: the app is a review tool, not a marketing site.
+ * Dark is the default; the phone's own setting switches to the light set below
+ * (`prefers-color-scheme`), so there is no toggle to find. Components never name a theme: they use
+ * the tokens, and the light block only re-declares their values.
  */
 @theme {
     --font-sans:
@@ -37,6 +39,10 @@
     --color-fg: #f2f2f5;
     --color-fg-muted: #b0b0bb;
     --color-fg-subtle: #94949f;
+
+    /* A hover/skeleton wash that reads on either theme: white over dark, ink over light. */
+    --color-tint: rgb(255 255 255 / 0.05);
+    --color-tint-strong: rgb(255 255 255 / 0.08);
 
     /* Accent and status */
     --color-accent: #ff9a4d;
@@ -90,6 +96,82 @@
     --text-2xs: 0.6875rem;
     --text-2xs--line-height: 1rem;
     --text-2xs--letter-spacing: 0.04em;
+}
+
+/*
+ * Light theme, chosen by the phone. Every text pair is >= 4.5:1 and every control edge or label
+ * colour >= 3:1 against its surface (checked with the WCAG formula, not by eye). The accent is the
+ * same orange, darkened until white text on it passes; `accent-strong` goes darker, not lighter,
+ * because on a light page "stronger" means more ink.
+ *
+ * Unlayered on purpose: it must win over the `@theme` values Tailwind emits into its own layer.
+ */
+@media (prefers-color-scheme: light) {
+    :root {
+        color-scheme: light;
+
+        --color-canvas: #f4f4f6;
+        --color-surface: #ffffff;
+        --color-surface-raised: #eeeef2;
+        --color-surface-overlay: #e4e4ea;
+        --color-line: #d6d6de;
+        --color-line-strong: #7a7a87;
+
+        --color-fg: #14141a;
+        --color-fg-muted: #4a4a56;
+        --color-fg-subtle: #62626e;
+
+        --color-tint: rgb(20 20 30 / 0.05);
+        --color-tint-strong: rgb(20 20 30 / 0.1);
+
+        --color-accent: #a24407;
+        --color-accent-strong: #7f3600;
+        --color-accent-fg: #ffffff;
+        --color-danger: #a01c1c;
+        --color-danger-fg: #ffffff;
+        --color-warning: #6e4600;
+        --color-warning-fg: #ffffff;
+        --color-success: #11622e;
+        --color-success-fg: #ffffff;
+        --color-info: #06577f;
+        --color-info-fg: #ffffff;
+
+        --color-label-person: #0a74b0;
+        --color-label-car: #17803c;
+        --color-label-truck: #9a6c00;
+        --color-label-motorcycle: #c4510a;
+        --color-label-bicycle: #8a3fd0;
+        --color-label-bus: #c42478;
+        --color-label-dog: #c92a2a;
+        --color-label-cat: #c8264a;
+        --color-label-bird: #0a7f94;
+        --color-label-horse: #4d7c0f;
+        --color-label-package: #566478;
+        --color-label-face: #a21caf;
+        --color-label-license_plate: #475569;
+        --color-label-other: #5f6672;
+
+        --shadow-panel: 0 1px 2px 0 rgb(20 20 30 / 0.06), 0 10px 28px -18px rgb(20 20 30 / 0.28);
+        --shadow-popover: 0 28px 72px -18px rgb(20 20 30 / 0.38), 0 0 0 1px rgb(20 20 30 / 0.08);
+    }
+}
+
+/*
+ * Anything drawn over a video frame or a photo sits on a black gradient in both themes, so it keeps
+ * the dark palette: a light-theme "muted" grey on black is about 2:1. Put `on-media` on the overlay.
+ */
+.on-media {
+    --color-fg: #f2f2f5;
+    --color-fg-muted: #d5d5dd;
+    --color-fg-subtle: #b8b8c2;
+    --color-line-strong: #8f8f9b;
+    --color-tint: rgb(255 255 255 / 0.08);
+    --color-accent: #ff9a4d;
+    --color-accent-strong: #ffb27a;
+    --color-warning: #f6c453;
+    --color-success: #4ade80;
+    --color-danger: #ff6b6b;
+    --color-info: #5bc8ff;
 }
 
 @layer base {

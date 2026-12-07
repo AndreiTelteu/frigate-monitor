@@ -121,7 +121,7 @@ export default function AppLayout(props: {
                                         'flex items-center gap-2 rounded-control px-3 py-2 text-sm whitespace-nowrap transition-colors',
                                         isActive(item.href)
                                             ? 'bg-accent/15 font-semibold text-accent-strong'
-                                            : 'text-fg-muted hover:bg-white/5 hover:text-fg',
+                                            : 'text-fg-muted hover:bg-tint hover:text-fg',
                                     )}
                                 >
                                     <NavGlyph name={item.icon} />

@@ -512,7 +512,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
 
                             <button
                                 type="button"
-                                class="grid size-12 place-items-center rounded-full bg-accent text-accent-fg transition-colors hover:bg-accent-strongfocus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                                class="grid size-12 place-items-center rounded-full bg-accent text-accent-fg transition-colors hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                                 aria-label={playing() ? t('show.player.pause') : t('show.player.play')}
                                 onClick={togglePlayback}
                             >

@@ -69,11 +69,13 @@ import {
 import EventMeta from './EventMeta';
 import {
     eventIdFromUrl,
+    eventSeek,
     eventUrl,
     fetchRangeManifest,
     fetchReview,
     markerById,
     planNavigation,
+    playingEventAt,
     replaceEventUrl,
     seekOffset,
     timelineUrl,
@@ -571,7 +573,11 @@ export default function Show(props: ShowProps) {
             hlsUrl: data.hlsUrl,
             clips,
             rangeIndex: data.currentRangeIndex ?? -1,
-            startAt: seekOffset(sharedAt ?? marker?.start_time ?? data.range.start, clips),
+            // A shared link carries the sender's exact playhead; an opened event gets its lead-in.
+            startAt:
+                sharedAt !== null
+                    ? seekOffset(sharedAt, clips)
+                    : eventSeek(marker?.start_time ?? data.range.start, clips),
         });
         setManifestCount((count) => count + 1);
     });
@@ -606,7 +612,7 @@ export default function Show(props: ShowProps) {
             return;
         }
 
-        element.currentTime = seekOffset(marker.start_time, loaded.clips);
+        element.currentTime = eventSeek(marker.start_time, loaded.clips);
     };
 
     const playTarget = async (target: ReviewMarker, rangeIndex: number) => {
@@ -646,7 +652,7 @@ export default function Show(props: ShowProps) {
                 hlsUrl: next.hlsUrl,
                 clips: next.clips,
                 rangeIndex,
-                startAt: seekOffset(target.start_time, next.clips),
+                startAt: eventSeek(target.start_time, next.clips),
             });
             setManifestCount((count) => count + 1);
             setSelected(target.id);
@@ -830,7 +836,7 @@ export default function Show(props: ShowProps) {
         const previous = lastWall;
         // In Continuous mode the playhead drifts past `selected`; the mode must act on the event
         // that is actually playing, not on the one the page was opened for.
-        const event = eventAtTime(review()?.markers ?? [], wall) ?? marker;
+        const event = playingEventAt(review()?.markers ?? [], wall) ?? marker;
 
         lastWall = wall;
         applyModeAction(
@@ -854,7 +860,7 @@ export default function Show(props: ShowProps) {
         const loaded = manifest();
         const wall = loaded ? wallTime(element.currentTime * 1000, loaded.clips) : Number.NaN;
         const event =
-            eventAtTime(review()?.markers ?? [], wall) ?? currentMarker();
+            playingEventAt(review()?.markers ?? [], wall) ?? currentMarker();
 
         applyModeAction(element, mediaEndAction(mode(), event ?? undefined), event);
     };
@@ -1161,7 +1167,7 @@ export default function Show(props: ShowProps) {
                                                         direct child of the page grid (its wrappers are `contents`),
                                                         so it stays pinned for the whole page. */}
                                                     <HlsPlayer
-                                                        class="sticky top-0 z-20 shadow-[0_8px_16px_-8px_rgba(0,0,0,0.8)] lg:static lg:shadow-none"
+                                                        class="sticky top-0 z-20 shadow-panel lg:static lg:shadow-none"
                                                         src={loaded().hlsUrl}
                                                         startAt={loaded().startAt}
                                                         poster={posterUrl()}

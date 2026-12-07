@@ -20,7 +20,7 @@ export default function Skeleton(props: SkeletonProps) {
         <div
             {...rest}
             aria-hidden={rest['aria-hidden'] ?? 'true'}
-            class={cx('animate-pulse bg-white/6', SHAPES[local.shape ?? 'block'], local.class)}
+            class={cx('animate-pulse bg-tint-strong', SHAPES[local.shape ?? 'block'], local.class)}
         />
     );
 }
