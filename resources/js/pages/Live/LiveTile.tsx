@@ -1,0 +1,360 @@
+/**
+ * One camera tile: a lazily started MSE stream, a snapshot fallback, per-tile error recovery and
+ * the single audio lane.
+ *
+ * The tile owns its retry schedule and its main/sub choice; nothing here can throw an error into
+ * a sibling tile.
+ */
+
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import Select from '../../components/ui/Select';
+import {
+    HEVC_MIME,
+    MAX_LIVE_STREAMS,
+    codecWarning,
+    fallbackFrameUrl,
+    formatReadyMs,
+    latestSnapshotUrl,
+    retryDelay,
+    shouldRetry,
+    type LiveCamera,
+    type LiveCameraStreams,
+    type LiveCodecs,
+    type LiveLatencyMode,
+    type LiveStreamVariant,
+} from '../../lib/live';
+
+import type { LivePlayerFactory } from './player';
+import { useGo2rtc } from './useGo2rtc';
+
+export type LiveTileProps = {
+    camera: LiveCamera;
+    streams: LiveCameraStreams;
+    /** Reported codecs keyed by go2rtc stream name. */
+    codecs: Record<string, LiveCodecs>;
+    latencyMode: LiveLatencyMode;
+    /** Holds one of the four stream slots. */
+    active: boolean;
+    /** Visible, but waiting for a slot. */
+    queued: boolean;
+    /** This tile is the single one allowed to play audio. */
+    audio: boolean;
+    onAudioChange: (enabled: boolean) => void;
+    onVisibleChange: (visible: boolean) => void;
+    /** Test seam; the page leaves it unset. */
+    createPlayer?: LivePlayerFactory;
+};
+
+/** A single camera tile in the Live grid. */
+export default function LiveTile(props: LiveTileProps) {
+    let tile: HTMLElement | undefined;
+    let container: HTMLDivElement | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const [variant, setVariant] = createSignal<LiveStreamVariant>(props.streams.main ? 'main' : 'sub');
+    const [failure, setFailure] = createSignal<string | null>(null);
+    const [failures, setFailures] = createSignal(0);
+    const [generation, setGeneration] = createSignal(0);
+    const [frame, setFrame] = createSignal(0);
+
+    const name = () => props.camera.friendlyName || props.camera.name;
+
+    const stopRetry = () => {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+    };
+
+    onCleanup(stopRetry);
+
+    const streamName = createMemo(() => {
+        const chosen = variant() === 'sub' ? props.streams.sub : props.streams.main;
+
+        return chosen ?? props.streams.main ?? props.streams.sub;
+    });
+
+    const streamCodecs = createMemo(() => {
+        const stream = streamName();
+
+        return stream ? props.codecs[stream] : undefined;
+    });
+
+    // MediaSource is the only decoder MSE can use; its absence is an unsupported H.265 too.
+    const supportsHevc = () =>
+        typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(HEVC_MIME);
+
+    const codecBlock = createMemo(() => codecWarning(streamCodecs(), supportsHevc()));
+
+    const stream = createMemo(() => (props.active && !codecBlock() ? (streamName() ?? null) : null));
+
+    const shownFailure = createMemo(() => (codecBlock() ? null : failure()));
+
+    const { state, readyMs } = useGo2rtc({
+        stream,
+        container: () => container,
+        audio: () => props.audio,
+        generation,
+        factory: props.createPlayer,
+        onReady: () => {
+            stopRetry();
+            setFailure(null);
+            setFailures(0);
+        },
+        onError: (message) => {
+            setFailure(message);
+
+            const count = failures() + 1;
+            setFailures(count);
+
+            if (!shouldRetry(count)) {
+                return;
+            }
+
+            stopRetry();
+            retryTimer = setTimeout(() => {
+                // The failure stays on screen until a frame actually plays: a retry that shows a
+                // black tile for eight seconds is worse than the snapshot it replaces.
+                setGeneration((value) => value + 1);
+            }, retryDelay(count - 1));
+        },
+    });
+
+    // A tile that comes back into a slot starts with a clean slate; one that leaves it stops its
+    // pending retries so a queued tile does not reconnect behind the viewer's back.
+    createEffect(() => {
+        if (props.active) {
+            setFailure(null);
+            setFailures(0);
+
+            return;
+        }
+
+        stopRetry();
+    });
+
+    // The 1 fps snapshot fallback: Frigate already serves it, so a failed MSE costs one small
+    // image per second instead of a black rectangle.
+    const fallback = createMemo(() => Boolean(failure() || codecBlock()));
+
+    let frameTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const nextFrame = () => {
+        clearTimeout(frameTimer);
+        // One second *after* the previous frame rendered: a 450 KB full-size snapshot takes longer
+        // than a second over the LAN, and replacing it mid-request only aborts it.
+        frameTimer = setTimeout(() => setFrame((value) => value + 1), 1_000);
+    };
+
+    onCleanup(() => clearTimeout(frameTimer));
+
+    createEffect(() => {
+        if (!fallback()) {
+            clearTimeout(frameTimer);
+
+            return;
+        }
+
+        setFrame((value) => value + 1);
+    });
+
+    onMount(() => {
+        if (!tile) {
+            return;
+        }
+
+        if (typeof IntersectionObserver === 'undefined') {
+            props.onVisibleChange(true);
+
+            return;
+        }
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                const entry = entries[entries.length - 1];
+
+                if (entry) {
+                    props.onVisibleChange(entry.isIntersecting);
+                }
+            },
+            // A small margin starts a tile just before it is fully on screen; 0.01 means "any
+            // part of the tile is near the viewport", not "a fifth of it".
+            { threshold: 0.01, rootMargin: '120px 0px' },
+        );
+
+        observer.observe(tile);
+        onCleanup(() => observer.disconnect());
+    });
+
+    const chooseVariant = (value: string) => {
+        stopRetry();
+        setFailure(null);
+        setFailures(0);
+        setVariant(value === 'sub' ? 'sub' : 'main');
+    };
+
+    const retryNow = () => {
+        stopRetry();
+        setFailures(0);
+        setGeneration((value) => value + 1);
+    };
+
+    const toggleFullscreen = () => {
+        if (!tile) {
+            return;
+        }
+
+        if (document.fullscreenElement === tile) {
+            void document.exitFullscreen?.();
+
+            return;
+        }
+
+        const request = tile.requestFullscreen?.();
+
+        if (request) {
+            void request.catch(() => undefined);
+        }
+    };
+
+    return (
+        <article
+            ref={tile}
+            data-camera={props.camera.name}
+            role="group"
+            aria-label={`${name()} live`}
+            class="group relative aspect-video overflow-hidden rounded-panel border border-line bg-black"
+            onDblClick={toggleFullscreen}
+        >
+            <div ref={container} class="absolute inset-0 [&_video]:h-full [&_video]:w-full" />
+
+            <Show when={fallback()}>
+                <img
+                    src={fallbackFrameUrl(props.camera.name, frame())}
+                    alt=""
+                    aria-hidden="true"
+                    class="absolute inset-0 h-full w-full object-contain"
+                    onLoad={nextFrame}
+                    onError={nextFrame}
+                />
+            </Show>
+
+            <Show when={codecBlock() === 'h265'}>
+                <div class="absolute inset-0 grid place-items-center bg-canvas/85 p-4 text-center">
+                    <div class="max-w-xs space-y-1" role="alert">
+                        <Badge tone="warning">H.265</Badge>
+                        <p class="text-sm font-medium text-fg">This stream is H.265</p>
+                        <p class="text-xs text-fg-muted">
+                            go2rtc reports {streamCodecs()?.video.join(', ') || 'H.265'}, which this
+                            browser cannot decode. Pick a transcoded or sub-stream; the tile keeps
+                            showing the latest snapshot meanwhile.
+                        </p>
+                    </div>
+                </div>
+            </Show>
+
+            <Show when={shownFailure()}>
+                {(message) => (
+                    <div class="absolute inset-0 grid place-items-center bg-canvas/85 p-4 text-center">
+                        <div class="max-w-xs space-y-1" role="alert">
+                            <Badge tone="danger">Live unavailable</Badge>
+                            <p class="text-xs text-fg-muted">{message()}</p>
+                            <p class="text-2xs text-fg-subtle">
+                                {shouldRetry(failures())
+                                    ? `Retrying automatically (attempt ${failures()}).`
+                                    : 'Automatic retries stopped.'}
+                            </p>
+                            <Button size="sm" variant="secondary" onClick={retryNow}>
+                                Retry now
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </Show>
+
+            <Show when={props.queued}>
+                <div class="absolute inset-0 grid place-items-center bg-canvas/70 p-4 text-center">
+                    <p class="text-xs text-fg-muted">
+                        Queued — {MAX_LIVE_STREAMS} streams are already running.
+                    </p>
+                </div>
+            </Show>
+
+            <Show when={!props.active && !props.queued}>
+                <div class="absolute inset-0 grid place-items-center bg-canvas/60 p-4 text-center">
+                    <p class="text-xs text-fg-subtle">Scroll into view to start</p>
+                </div>
+            </Show>
+
+            <Show when={props.active && !failure() && !codecBlock() && state() === 'connecting'}>
+                <div class="pointer-events-none absolute inset-0 grid place-items-center" role="status">
+                    <span
+                        class="size-8 animate-spin rounded-full border-2 border-line-strong border-t-accent"
+                        aria-hidden="true"
+                    />
+                    <span class="sr-only">Connecting to {name()}…</span>
+                </div>
+            </Show>
+
+            <header class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-3 py-2">
+                <span class="truncate text-sm font-medium text-white">{name()}</span>
+
+                <Show when={readyMs()}>
+                    {(elapsed) => (
+                        <Badge tone="success" title="Time from connect to the first frame">
+                            {formatReadyMs(elapsed())}
+                        </Badge>
+                    )}
+                </Show>
+
+                <Show when={!readyMs()}>
+                    <Badge tone="neutral" title="Low-latency transport">
+                        {props.latencyMode.toUpperCase()}
+                    </Badge>
+                </Show>
+
+                <Show when={streamCodecs()?.video.length}>
+                    <Badge tone="neutral">{streamCodecs()?.video.join(' / ').toUpperCase()}</Badge>
+                </Show>
+            </header>
+
+            <footer class="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 py-2">
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    class="text-white"
+                    aria-label={props.audio ? `Mute ${name()}` : `Unmute ${name()}`}
+                    aria-pressed={props.audio}
+                    onClick={() => props.onAudioChange(!props.audio)}
+                >
+                    <span aria-hidden="true">{props.audio ? '🔊' : '🔇'}</span>
+                </Button>
+
+                <Show when={props.streams.sub && props.streams.main}>
+                    <div class="w-24">
+                        <Select
+                            class="h-7 py-0 pr-7 text-2xs"
+                            aria-label={`Stream for ${name()}`}
+                            value={variant()}
+                            onChange={(event) => chooseVariant(event.currentTarget.value)}
+                        >
+                            <option value="main">main</option>
+                            <option value="sub">sub</option>
+                        </Select>
+                    </div>
+                </Show>
+
+                <a
+                    class="ml-auto rounded-control px-2 py-1 text-2xs text-white/80 hover:text-white"
+                    href={latestSnapshotUrl(props.camera.name)}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Open the latest snapshot of ${name()}`}
+                >
+                    snapshot
+                </a>
+            </footer>
+        </article>
+    );
+}

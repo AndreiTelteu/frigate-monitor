@@ -1,13 +1,17 @@
-import ComingSoon from '../../components/ComingSoon';
 import AppLayout from '../../layouts/AppLayout';
 
-export default function Index() {
+import LiveGrid, { type LivePageProps } from './LiveGrid';
+
+export default function Index(props: LivePageProps) {
     return (
         <AppLayout>
-            <ComingSoon
-                pbi="PBI 020"
-                title="Live"
-                description="A grid of live camera tiles with MSE playback, a single audio lane and per-tile error recovery. It depends on the go2rtc wiring from PBI 020 and the lifecycle work in PBI 021."
+            <LiveGrid
+                cameras={props.cameras}
+                streams={props.streams}
+                codecs={props.codecs}
+                layout={props.layout}
+                latencyMode={props.latencyMode}
+                go2rtcStatus={props.go2rtcStatus}
             />
         </AppLayout>
     );

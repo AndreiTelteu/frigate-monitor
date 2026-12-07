@@ -3,7 +3,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
-use crate::http::handlers::{auth, events, timeline};
+use crate::http::handlers::{api, auth, events, live, timeline};
 
 pub fn routes(route: &mut Router) {
     route.get("/login", auth::show_login);
@@ -20,12 +20,23 @@ pub fn routes(route: &mut Router) {
         route.inertia("/about", "About");
 
         route.get("/timeline", timeline::index);
+        route.get("/live", live::index);
 
-        // Placeholders so the primary navigation never 404s; each page ships with its own PBI.
-        route.inertia("/live", "Live/Index");
+        // Placeholder so the primary navigation never 404s; the page ships with PBI 025.
         route.inertia("/settings", "Settings/Index");
 
         route.get("/_design", design_reference);
+
+        // The JSON feed lives here, not in the `api` group: the framework's session guard is a web
+        // guard, so an `api` route has no session to authenticate against and every request would
+        // fail. These are same-origin reads for the signed-in browser, so they belong to the web
+        // stack. Only GET is exposed, so CSRF is not in play.
+        route.get("/api/version", api::version);
+        route.get("/api/events", api::events::index);
+        route.get("/api/events/{event}/playback", api::playback::show);
+        route.get("/api/live/cameras", api::live::index);
+        route.get("/api/timeline", api::timeline::index);
+        route.get("/api/health", api::health::show);
     });
 
     route

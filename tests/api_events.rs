@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use app::frigate::{Event as FrigateEvent, EventData};
 use app::models::FrigateServer;
+use app::models::User;
 use app::models::event::{self, Filters};
 use laravel::db;
 use laravel::db::sqlx::{AssertSqlSafe, Postgres, Row};
@@ -148,6 +149,7 @@ async fn events_api_maps_each_filter_to_a_predicate(_app: Application) {
 
 #[laravel::test]
 async fn events_api_filters_narrow_the_feed(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     feed_fixture().await;
 
     for (query, expected) in [
@@ -168,7 +170,7 @@ async fn events_api_filters_narrow_the_feed(app: Application) {
         ("?sort=score_asc", vec!["e4", "e2", "e3", "e1"]),
         ("?cameras=front&labels=person", vec!["e1"]),
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_ok();
 
         assert_eq!(ids(&response.json()), expected, "query {query}");
@@ -177,6 +179,7 @@ async fn events_api_filters_narrow_the_feed(app: Application) {
 
 #[laravel::test]
 async fn events_api_pages_through_timestamp_ties_without_gaps(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     let events: Vec<_> = (0..25)
         .map(|index| sample(&format!("e{index:03}"), "front", "person", 1_000.0))
@@ -189,7 +192,10 @@ async fn events_api_pages_through_timestamp_ties_without_gaps(app: Application) 
     let mut total = None;
 
     loop {
-        let response = app.get(format!("/api/events?limit=10&offset={offset}")).await;
+        let response = app
+            .get(format!("/api/events?limit=10&offset={offset}"))
+            .acting_as(&user)
+            .await;
         response.assert_ok();
 
         let body = response.json();
@@ -218,12 +224,13 @@ async fn events_api_pages_through_timestamp_ties_without_gaps(app: Application) 
 
 #[laravel::test]
 async fn events_api_returns_epoch_numbers_and_the_documented_shape(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     let mut open = sample("a", "front", "person", 10.5);
     open.end_time = None;
     seed(server.id, &[open]).await;
 
-    let response = app.get("/api/events").await;
+    let response = app.get("/api/events").acting_as(&user).await;
     response.assert_ok();
 
     response.assert_json(json!({
@@ -245,7 +252,9 @@ async fn events_api_returns_epoch_numbers_and_the_documented_shape(app: Applicat
 
 #[laravel::test]
 async fn events_api_returns_an_empty_page_without_a_server_or_rows(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     app.get("/api/events")
+        .acting_as(&user)
         .await
         .assert_ok()
         .assert_json(json!({ "items": [], "nextOffset": null, "total": 0 }));
@@ -253,6 +262,7 @@ async fn events_api_returns_an_empty_page_without_a_server_or_rows(app: Applicat
     server().await;
 
     app.get("/api/events?labels=person")
+        .acting_as(&user)
         .await
         .assert_ok()
         .assert_json(json!({ "items": [], "nextOffset": null, "total": 0 }));
@@ -260,6 +270,7 @@ async fn events_api_returns_an_empty_page_without_a_server_or_rows(app: Applicat
 
 #[laravel::test]
 async fn events_api_rejects_invalid_parameters(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     server().await;
 
     for (query, field) in [
@@ -279,7 +290,7 @@ async fn events_api_rejects_invalid_parameters(app: Application) {
         ("?label=person", "label"),
         ("?zone=driveway", "zone"),
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_unprocessable();
 
         let body = response.json();
@@ -296,6 +307,7 @@ async fn events_api_rejects_invalid_parameters(app: Application) {
 
 #[laravel::test]
 async fn events_api_reads_repeated_and_comma_separated_arrays(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     seed(
         server.id,
@@ -315,7 +327,7 @@ async fn events_api_reads_repeated_and_comma_separated_arrays(app: Application) 
         "?cameras=%20front%20,%20back%20",
         "?cameras=front,back&labels=person",
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_ok();
 
         assert_eq!(ids(&response.json()), vec!["b", "a"], "query {query}");
@@ -324,6 +336,7 @@ async fn events_api_reads_repeated_and_comma_separated_arrays(app: Application) 
 
 #[laravel::test]
 async fn events_api_revalidates_with_a_matching_etag(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     seed(
         server.id,
@@ -334,28 +347,34 @@ async fn events_api_revalidates_with_a_matching_etag(app: Application) {
     )
     .await;
 
-    let first = app.get("/api/events?limit=1").await;
+    let first = app.get("/api/events?limit=1").acting_as(&user).await;
     first.assert_ok();
 
     let etag = first.header("etag").expect("an etag header").to_owned();
     assert!(etag.starts_with('"') && etag.ends_with('"'), "etag {etag}");
 
-    let revalidated = app.get("/api/events?limit=1").header("if-none-match", &etag).await;
+    let revalidated = app
+        .get("/api/events?limit=1")
+        .acting_as(&user)
+        .header("if-none-match", &etag)
+        .await;
     revalidated.assert_status(304);
     assert_eq!(revalidated.header("etag"), Some(etag.as_str()));
     assert!(revalidated.text().is_empty(), "a 304 has no body");
 
     app.get("/api/events?limit=1")
+        .acting_as(&user)
         .header("if-none-match", "\"another-tag\"")
         .await
         .assert_ok();
 
     app.get("/api/events?limit=1")
+        .acting_as(&user)
         .header("if-none-match", "*")
         .await
         .assert_status(304);
 
-    let other_page = app.get("/api/events?limit=1&offset=1").await;
+    let other_page = app.get("/api/events?limit=1&offset=1").acting_as(&user).await;
     other_page.assert_ok();
     assert_ne!(other_page.header("etag"), Some(etag.as_str()));
 
@@ -365,6 +384,7 @@ async fn events_api_revalidates_with_a_matching_etag(app: Application) {
     event::upsert(server.id, &[changed]).await.unwrap();
 
     app.get("/api/events?limit=1")
+        .acting_as(&user)
         .header("if-none-match", &etag)
         .await
         .assert_ok();

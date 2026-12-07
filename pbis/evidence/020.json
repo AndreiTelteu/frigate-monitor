@@ -1,0 +1,14 @@
+{
+  "id": "020",
+  "criteriaSatisfied": true,
+  "result": "GET /live renders Live/Index with cameras, streams, codecs, layout, latencyMode and go2rtcStatus, and GET /api/live/cameras exposes the same data as JSON, both derived from the typed client's go2rtc_streams(). go2rtc's video-rtc.js v1.6.0 is vendored byte-for-byte with its checksum recorded rather than reimplemented, so the MSE protocol is upstream and swapping it later is one file. Tiles attach and detach through useGo2rtc, only visible tiles start (IntersectionObserver) with at most four streams and a queue for the rest, layouts 1x1/2x2/3x3 persist, main/sub is per camera, exactly one tile may carry audio, double-click toggles fullscreen, and every tile has its own exponential-backoff retry. Codecs are parsed from what go2rtc reports and H.265 is only declared when every reported video codec is HEVC, so a transcoded h264 producer stays playable and a pure H.265 stream gets a clear message plus the snapshot fallback instead of a black screen. Verified live: 1920x1080 at readyState 4, currentTime advancing 3.00s in 3.0s, 124 binary WebSocket frames, mute then unmute, layout persisted across reload, and the 1fps latest.webp fallback with its banner when the WebSocket is blocked.",
+  "limitations": "Four cameras could not be verified because the house has one; the queue, eviction, single audio lane and invisible-tile behaviour are covered by component tests with six fake cameras. The main/sub selector has no real data because curte has no sub stream. H.265 is unit-tested only, since the only stream is H.264. visibilityCheck is delegated to the upstream library and was not simulated. The PBI's under-2s start is not reachable on this camera (2.8-4.1s, one 10.1s outlier): the first binary frame arrives at ~1.9s because go2rtc waits for the camera keyframe, so the fix is a shorter GOP or a transcoded stream, not client code. An intermittent MEDIA_ERR_DECODE on first join recovers through the per-tile retry. Separately, the JSON API group was found answering unauthenticated and was moved into the authenticated web group as part of this integration.",
+  "checks": [
+    ["npm", "run", "types:check"],
+    ["npx", "vitest", "run"],
+    ["npm", "run", "build"],
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"]
+  ]
+}

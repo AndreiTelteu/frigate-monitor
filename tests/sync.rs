@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use app::frigate::{ClientConfig, Event, EventData, FrigateClient};
 use app::models::FrigateServer;
+use app::models::User;
 use app::sync::{backfill, leadership, state, worker};
 use laravel::db;
 use laravel::model::create;
@@ -505,8 +506,13 @@ async fn an_unreachable_frigate_schedules_a_backoff(_app: Application) -> larave
 
 #[laravel::test]
 async fn health_reports_the_app_and_an_empty_sync_state(app: Application) {
-    app.get("/api/health").await.assert_ok().assert_json(json!({
-        "app": { "ok": true, "env": "testing" },
-        "sync": { "servers": [] },
-    }));
+    let user = User::factory().create().await.expect("a test user");
+    app.get("/api/health")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_json(json!({
+            "app": { "ok": true, "env": "testing" },
+            "sync": { "servers": [] },
+        }));
 }

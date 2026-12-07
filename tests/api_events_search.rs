@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use app::frigate::{Event as FrigateEvent, EventData};
 use app::models::FrigateServer;
+use app::models::User;
 use app::models::event::{self, Filters, Search};
 use laravel::db;
 use laravel::db::sqlx::{AssertSqlSafe, Postgres, Row};
@@ -79,6 +80,7 @@ fn ids(body: &Value) -> Vec<String> {
 
 #[laravel::test]
 async fn events_search_matches_description_label_and_plate(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     let mut dog = described("c", 30.0, "a small dog running");
     dog.label = "dog".to_owned();
@@ -99,7 +101,7 @@ async fn events_search_matches_description_label_and_plate(app: Application) {
         ("?q=van", vec!["a"]),
         ("?q=van%20driveway", vec!["a"]),
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_ok();
         assert_eq!(ids(&response.json()), expected, "query {query}");
     }
@@ -107,6 +109,7 @@ async fn events_search_matches_description_label_and_plate(app: Application) {
 
 #[laravel::test]
 async fn events_search_ignores_diacritics_in_both_directions(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     seed(
         server.id,
@@ -124,7 +127,7 @@ async fn events_search_ignores_diacritics_in_both_directions(app: Application) {
         ("?q=p%C4%83l%C4%83rie", vec!["b"]),
         ("?q=curte", vec!["a"]),
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_ok();
         assert_eq!(ids(&response.json()), expected, "query {query}");
     }
@@ -132,16 +135,17 @@ async fn events_search_ignores_diacritics_in_both_directions(app: Application) {
 
 #[laravel::test]
 async fn events_search_falls_back_to_fuzzy_matching_for_a_typo(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     let mut van = described("b", 20.0, "a delivery van");
     van.label = "car".to_owned();
     seed(server.id, &[described("a", 10.0, "person walking in the yard"), van]).await;
 
-    let exact = app.get("/api/events?q=person").await;
+    let exact = app.get("/api/events?q=person").acting_as(&user).await;
     exact.assert_ok();
     assert_eq!(ids(&exact.json()), vec!["a"]);
 
-    let typo = app.get("/api/events?q=persn").await;
+    let typo = app.get("/api/events?q=persn").acting_as(&user).await;
     typo.assert_ok();
     assert_eq!(ids(&typo.json()), vec!["a"], "a one-letter typo must reach its event");
 
@@ -149,6 +153,7 @@ async fn events_search_falls_back_to_fuzzy_matching_for_a_typo(app: Application)
     assert_eq!(typo.json()["total"], json!(1));
 
     app.get("/api/events?q=persnxx")
+        .acting_as(&user)
         .await
         .assert_ok()
         .assert_json(json!({ "items": [], "nextOffset": null, "total": 0 }));
@@ -156,6 +161,7 @@ async fn events_search_falls_back_to_fuzzy_matching_for_a_typo(app: Application)
 
 #[laravel::test]
 async fn events_zones_filter_matches_any_of_the_requested_zones(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     let mut driveway = sample("a", "front", "person", 10.0);
     driveway.zones = vec!["driveway".to_owned()];
@@ -173,7 +179,7 @@ async fn events_zones_filter_matches_any_of_the_requested_zones(app: Application
         ("?zones=driveway", vec!["a"]),
         ("", vec!["c", "b", "a"]),
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_ok();
         assert_eq!(ids(&response.json()), expected, "query {query:?}");
     }
@@ -181,6 +187,7 @@ async fn events_zones_filter_matches_any_of_the_requested_zones(app: Application
 
 #[laravel::test]
 async fn events_plate_filter_is_exact_unless_it_looks_like_a_pattern(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     seed(
         server.id,
@@ -201,7 +208,7 @@ async fn events_plate_filter_is_exact_unless_it_looks_like_a_pattern(app: Applic
         ("?recognized_license_plate=B-123-ABC", vec!["d"]),
         ("?recognized_license_plate=B123", vec![]),
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_ok();
         assert_eq!(ids(&response.json()), expected, "query {query}");
     }
@@ -209,6 +216,7 @@ async fn events_plate_filter_is_exact_unless_it_looks_like_a_pattern(app: Applic
 
 #[laravel::test]
 async fn events_search_and_plate_treat_sql_as_literal_text(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     seed(server.id, &[plated("a", 10.0, "B123XYZ")]).await;
 
@@ -217,12 +225,13 @@ async fn events_search_and_plate_treat_sql_as_literal_text(app: Application) {
         format!("?recognized_license_plate={injection}"),
         format!("?q={injection}"),
     ] {
-        let response = app.get(format!("/api/events{query}")).await;
+        let response = app.get(format!("/api/events{query}")).acting_as(&user).await;
         response.assert_ok();
         response.assert_json(json!({ "items": [], "nextOffset": null, "total": 0 }));
     }
 
     app.get("/api/events")
+        .acting_as(&user)
         .await
         .assert_ok()
         .assert_json(json!({ "total": 1 }));
@@ -230,6 +239,7 @@ async fn events_search_and_plate_treat_sql_as_literal_text(app: Application) {
 
 #[laravel::test]
 async fn events_search_composes_with_the_other_filters_and_pages(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
 
     let events: Vec<_> = (0..6)
@@ -252,7 +262,10 @@ async fn events_search_composes_with_the_other_filters_and_pages(app: Applicatio
     let state = event::feed_state(&filters).await.unwrap();
     assert_eq!(state.total, 2, "front, has_clip and the search must intersect");
 
-    let response = app.get("/api/events?q=delivery&cameras=front&has_clip=1&limit=1").await;
+    let response = app
+        .get("/api/events?q=delivery&cameras=front&has_clip=1&limit=1")
+        .acting_as(&user)
+        .await;
     response.assert_ok();
 
     let body = response.json();
@@ -262,6 +275,7 @@ async fn events_search_composes_with_the_other_filters_and_pages(app: Applicatio
 
     let next = app
         .get("/api/events?q=delivery&cameras=front&has_clip=1&limit=1&offset=1")
+        .acting_as(&user)
         .await;
     next.assert_ok();
     assert_eq!(ids(&next.json()), vec!["e0"]);

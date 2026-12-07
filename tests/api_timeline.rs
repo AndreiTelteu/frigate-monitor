@@ -3,6 +3,7 @@
 
 use app::frigate::{Event as FrigateEvent, EventData};
 use app::models::FrigateServer;
+use app::models::User;
 use app::models::event::{self, Marker};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -85,6 +86,7 @@ async fn markers_come_from_the_local_events_of_the_interval(app: Application) {
 
 #[laravel::test]
 async fn the_timeline_endpoint_rejects_invalid_queries(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     for (query, field) in [
         ("", "camera"),
         ("?camera=", "camera"),
@@ -97,7 +99,7 @@ async fn the_timeline_endpoint_rejects_invalid_queries(app: Application) {
         ("?camera=curte&from=3&to=2", "from"),
         ("?camera=curte&from=1&to=200000", "to"),
     ] {
-        let response = app.get(format!("/api/timeline{query}")).await;
+        let response = app.get(format!("/api/timeline{query}")).acting_as(&user).await;
         response.assert_unprocessable();
 
         let body = response.json();
@@ -114,17 +116,22 @@ async fn the_timeline_endpoint_rejects_invalid_queries(app: Application) {
 
 #[laravel::test]
 async fn playback_answers_404_for_an_unknown_event(app: Application) {
-    app.get("/api/events/does-not-exist/playback").await.assert_not_found();
+    let user = User::factory().create().await.expect("a test user");
+    app.get("/api/events/does-not-exist/playback")
+        .acting_as(&user)
+        .await
+        .assert_not_found();
 }
 
 #[laravel::test]
 async fn playback_refuses_an_event_that_has_not_finished(app: Application) {
+    let user = User::factory().create().await.expect("a test user");
     let server = server().await;
     event::upsert(server.id, &[sample("open", "curte", "person", 100.0, None)])
         .await
         .unwrap();
 
-    let response = app.get("/api/events/open/playback").await;
+    let response = app.get("/api/events/open/playback").acting_as(&user).await;
     response.assert_unprocessable();
     response.assert_json(json!({
         "error": {
