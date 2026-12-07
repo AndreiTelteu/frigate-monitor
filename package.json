@@ -1,0 +1,34 @@
+{
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "concurrently --kill-others --names server,queue,vite --prefix-colors blue,green,magenta \"npm run dev:server\" \"npm run dev:queue\" \"npm run dev:vite\"",
+        "dev:server": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run\"",
+        "dev:queue": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- queue:work\"",
+        "dev:vite": "vite",
+        "build": "vite build",
+        "types:check": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@inertiajs/vite": "^3.8.0",
+        "@tailwindcss/vite": "^4.3.3",
+        "@tanstack/solid-virtual": "^3.13.59",
+        "hls.js": "^1.7.4",
+        "solid-js": "^1.9.20",
+        "tailwindcss": "^4.3.3",
+        "typescript": "^5.9.3",
+        "vite": "^8.4.1"
+    },
+    "devDependencies": {
+        "@solidjs/meta": "^0.29.4",
+        "@types/node": "^22.13.5",
+        "concurrently": "^10.0.6",
+        "inertia-adapter-solid": "1.0.0-beta.9",
+        "laravel-vite-plugin": "^3.2.0",
+        "nodemon": "3.1.11",
+        "vite-plugin-solid": "^2.11.17"
+    },
+    "engines": {
+        "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+    }
+}

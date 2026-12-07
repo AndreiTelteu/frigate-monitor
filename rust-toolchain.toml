@@ -1,0 +1,6 @@
+# This machine has MinGW-w64 but not the MSVC C++ workload, so the GNU host
+# toolchain is required to link build scripts and the application. See
+# .cargo/config.toml.
+[toolchain]
+channel = "stable-x86_64-pc-windows-gnu"
+components = ["rustfmt", "clippy"]

@@ -1,0 +1,14 @@
+{
+  "id": "001",
+  "criteriaSatisfied": true,
+  "result": "Laravel Rust 0.1.6 (pinned =0.1.6) + SolidJS + Inertia v3 scaffold runs in dev and release. SolidJS is used through inertia-adapter-solid 1.0.0-beta.9 (no React packages remain); the SPIKE Events/Index page renders 10 real Frigate events fetched with reqwest from FRIGATE_URL and an HLS <video> pointing at {FRIGATE_URL}/vod/event/{id}/master.m3u8.",
+  "limitations": "Spike calls Frigate directly (same-origin /frigate/ proxy is PBI 002); client-side rendering only (ssr: false); @tanstack/solid-virtual installed per criteria but unused until PBI 011; cargo test needs a reachable Postgres (DATABASE_URL) because the scaffold tests boot the app, and the role needs CREATEDB for the ephemeral test database.",
+  "checks": [
+    ["npm", "run", "build"],
+    ["npm", "run", "types:check"],
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test"],
+    ["cargo", "build", "--release"]
+  ]
+}

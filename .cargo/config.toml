@@ -1,0 +1,11 @@
+include = [{ path = "config.local.toml", optional = true }]
+
+# Windows dev machine: the MSVC C++ workload is not installed, but MinGW-w64 is,
+# so the project builds against the GNU target. Remove these two settings on a
+# machine with a complete MSVC toolchain.
+[build]
+target = "x86_64-pc-windows-gnu"
+build-dir = "{cargo-cache-home}/build/laravel-rust"
+
+[target.x86_64-pc-windows-gnu]
+linker = "C:/ProgramData/mingw64/mingw64/bin/gcc.exe"
