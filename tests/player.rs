@@ -360,7 +360,7 @@ async fn playback_prefers_the_pinned_range_and_falls_back_to_the_event_playlist(
     );
     assert_eq!(
         playback.poster_url,
-        "/frigate/api/events/1796379544.703305-lsyqwz/thumbnail.jpg"
+        "/frigate/api/events/1796379544.703305-lsyqwz/thumbnail.webp"
     );
     assert_eq!(
         playback.snapshot_url,

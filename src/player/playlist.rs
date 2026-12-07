@@ -49,7 +49,7 @@ pub fn event_clip_url(event_id: &str) -> Result<String, Error> {
 /// The event thumbnail, used as the player poster.
 pub fn event_poster_url(event_id: &str) -> Result<String, Error> {
     Ok(proxy(&format!(
-        "/api/events/{}/thumbnail.jpg",
+        "/api/events/{}/thumbnail.webp",
         segment(event_id, "event id")?
     )))
 }
@@ -206,7 +206,7 @@ mod tests {
         );
         assert_eq!(
             event_poster_url("1796379544.703305-lsyqwz").unwrap(),
-            "/frigate/api/events/1796379544.703305-lsyqwz/thumbnail.jpg"
+            "/frigate/api/events/1796379544.703305-lsyqwz/thumbnail.webp"
         );
         assert_eq!(
             event_snapshot_url("1796379544.703305-lsyqwz").unwrap(),
