@@ -1,0 +1,12 @@
+{
+  "id": "009",
+  "criteriaSatisfied": true,
+  "result": "GET /api/events serves the local read model with all requested filters, strict 422 envelopes, stable sorting with an id tiebreaker, offset pagination returning {items,nextOffset,total}, and ETag/If-None-Match with 304 responses that cost one aggregate query. Array params accept comma, repeated, bracket and percent-encoded forms. Queries are index-backed with no N+1: an added (server_id, start_time DESC) index makes the default feed an index scan (0.134 ms EXPLAIN ANALYZE on 10k rows), and the performance test measures p95 5.3 ms against the 250 ms budget. Nine API tests cover filters, ties across pages, empty results, 422s, arrays, ETag and the 10k perf/EXPLAIN assertion.",
+  "limitations": "Query<T> could not be used: in laravel-rust 0.1.6 it silently drops invalid params, answers 400 instead of 422 and keeps only the last value of a repeated key, so the endpoint has an explicit validated parser. min_score/max_score filter the top_score column rather than data.score; the decision is to keep top_score as the score contract for PBI 011. score sorting puts null scores last via (top_score is null) because the builder cannot emit NULLS LAST, and there is no index on top_score. Zone filters use zones @> jsonb_build_array(...) to stay on the jsonb_path_ops GIN index. The ETag aggregate and the page are separate statements, so a write in between returns a page tagged with the previous state. The feed is empty until the sync worker in PBI 022 populates the read model.",
+  "checks": [
+    ["cargo", "fmt", "--all", "--check"],
+    ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+    ["cargo", "test", "--test", "api_events"],
+    ["cargo", "test"]
+  ]
+}

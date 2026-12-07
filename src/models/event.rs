@@ -1,4 +1,4 @@
-use laravel::db::{self, values};
+use laravel::db::{self, col, values};
 use laravel::model::model;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
@@ -32,6 +32,164 @@ pub struct Event {
     pub data: Value,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+/// Sort orders the events API accepts. Every order ends on the primary key, so rows that share a
+/// timestamp or a score keep a stable position across offset pages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Sort {
+    DateAsc,
+    #[default]
+    DateDesc,
+    ScoreAsc,
+    ScoreDesc,
+}
+
+impl Sort {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "date_asc" => Some(Self::DateAsc),
+            "date_desc" => Some(Self::DateDesc),
+            "score_asc" => Some(Self::ScoreAsc),
+            "score_desc" => Some(Self::ScoreDesc),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DateAsc => "date_asc",
+            Self::DateDesc => "date_desc",
+            Self::ScoreAsc => "score_asc",
+            Self::ScoreDesc => "score_desc",
+        }
+    }
+}
+
+/// The default and maximum page size of the events feed.
+pub const DEFAULT_LIMIT: u64 = 50;
+pub const MAX_LIMIT: u64 = 200;
+
+/// A validated, normalized set of feed filters. The API layer parses the query string into this;
+/// nothing here reads a URL.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Filters {
+    pub cameras: Vec<String>,
+    pub labels: Vec<String>,
+    pub sub_labels: Vec<String>,
+    pub zones: Vec<String>,
+    pub after: Option<f64>,
+    pub before: Option<f64>,
+    pub min_score: Option<f64>,
+    pub max_score: Option<f64>,
+    pub min_length: Option<f64>,
+    pub max_length: Option<f64>,
+    pub has_clip: Option<bool>,
+    pub in_progress: Option<bool>,
+    pub q: Option<String>,
+    pub sort: Sort,
+    pub limit: u64,
+    pub offset: u64,
+}
+
+impl Default for Filters {
+    fn default() -> Self {
+        Self {
+            cameras: Vec::new(),
+            labels: Vec::new(),
+            sub_labels: Vec::new(),
+            zones: Vec::new(),
+            after: None,
+            before: None,
+            min_score: None,
+            max_score: None,
+            min_length: None,
+            max_length: None,
+            has_clip: None,
+            in_progress: None,
+            q: None,
+            sort: Sort::default(),
+            limit: DEFAULT_LIMIT,
+            offset: 0,
+        }
+    }
+}
+
+/// The active server a filtered feed reads from, plus the cheap change marker the API hashes into
+/// its `ETag` and the count it reports as `total`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeedState {
+    /// `None` when no Frigate server is configured yet, so the feed is empty rather than broken.
+    pub server_id: Option<u64>,
+    pub total: i64,
+    pub latest_update: Option<Timestamp>,
+}
+
+/// One page of the feed. `next_offset` is `None` on the last page.
+#[derive(Debug)]
+pub struct Feed {
+    pub items: Vec<Event>,
+    pub next_offset: Option<u64>,
+}
+
+/// Count and newest `updated_at` for the filtered rows, read before the page itself so a matching
+/// `If-None-Match` skips the page query entirely.
+pub async fn feed_state(filters: &Filters) -> laravel::Result<FeedState> {
+    let Some(server_id) = active_server_id().await? else {
+        return Ok(FeedState {
+            server_id: None,
+            total: 0,
+            latest_update: None,
+        });
+    };
+
+    let state = filtered(db::table("events"), server_id, filters)
+        .select((
+            col("*").count().alias("total"),
+            col("updated_at").max().alias("latest_update"),
+        ))
+        .first::<StateRow>()
+        .await?
+        .unwrap_or(StateRow {
+            total: 0,
+            latest_update: None,
+        });
+
+    Ok(FeedState {
+        server_id: Some(server_id),
+        total: state.total,
+        latest_update: state.latest_update,
+    })
+}
+
+/// One page of the feed. Reads one row past `limit` so the caller knows whether another page
+/// follows without an extra count.
+pub async fn feed(filters: &Filters, server_id: Option<u64>) -> laravel::Result<Feed> {
+    let Some(server_id) = server_id else {
+        return Ok(Feed {
+            items: Vec::new(),
+            next_offset: None,
+        });
+    };
+
+    let mut items = feed_query(filters, server_id)
+        .limit(filters.limit.saturating_add(1))
+        .offset(filters.offset)
+        .get()
+        .await?;
+
+    let has_more = items.len() as u64 > filters.limit;
+    items.truncate(filters.limit as usize);
+
+    Ok(Feed {
+        items,
+        next_offset: has_more.then(|| filters.offset + filters.limit),
+    })
+}
+
+/// The page query with the filters applied and the sort order in place, without limit or offset.
+pub fn feed_query(filters: &Filters, server_id: u64) -> db::Builder<Event> {
+    ordered(filtered(Event::query(), server_id, filters), filters.sort)
 }
 
 /// Insert new events and refresh the ones that already exist, in one
@@ -93,4 +251,85 @@ pub async fn upsert(server_id: u64, events: &[FrigateEvent]) -> laravel::Result<
 
 fn data_blob(event: &FrigateEvent) -> Value {
     event.data.as_ref().map(|data| json!(data)).unwrap_or_else(|| json!({}))
+}
+
+/// The server the feed reads from. v1 keeps a single active server; the first active one wins.
+async fn active_server_id() -> laravel::Result<Option<u64>> {
+    db::table("frigate_servers")
+        .filter(col("is_active").eq(true))
+        .order_by(col("id").asc())
+        .value("id")
+        .await
+}
+
+/// Each filter only adds a predicate when it is set, so PostgreSQL sees the common combinations as
+/// simple index scans on `(server_id, camera, start_time)` or `(server_id, label, start_time)`.
+fn filtered<M>(query: db::Builder<M>, server_id: u64, filters: &Filters) -> db::Builder<M> {
+    query
+        .filter(col("server_id").eq(server_id))
+        .when(!filters.cameras.is_empty(), |query| {
+            query.filter(col("camera").is_in(&filters.cameras))
+        })
+        .when(!filters.labels.is_empty(), |query| {
+            query.filter(col("label").is_in(&filters.labels))
+        })
+        .when(!filters.sub_labels.is_empty(), |query| {
+            query.filter(col("sub_label").is_in(&filters.sub_labels))
+        })
+        .when(!filters.zones.is_empty(), |query| {
+            query.filter(zones_match(&filters.zones))
+        })
+        .when_some(filters.after, |query, after| query.filter(col("start_time").gt(after)))
+        .when_some(filters.before, |query, before| {
+            query.filter(col("start_time").lt(before))
+        })
+        .when_some(filters.min_score, |query, min| query.filter(col("top_score").ge(min)))
+        .when_some(filters.max_score, |query, max| query.filter(col("top_score").le(max)))
+        .when_some(filters.min_length, |query, min| {
+            query.filter((col("end_time") - col("start_time")).ge(min))
+        })
+        .when_some(filters.max_length, |query, max| {
+            query.filter((col("end_time") - col("start_time")).le(max))
+        })
+        .when_some(filters.has_clip, |query, has_clip| {
+            query.filter(col("has_clip").eq(has_clip))
+        })
+        .when_some(filters.in_progress, |query, in_progress| {
+            query.filter(if in_progress {
+                col("end_time").is_null()
+            } else {
+                col("end_time").is_not_null()
+            })
+        })
+        .when_some(filters.q.as_deref(), |query, term| {
+            query.filter(db::raw!("search @@ websearch_to_tsquery('simple', {term})"))
+        })
+}
+
+/// Any of the zones matches. `@>` (not `?`) keeps the `jsonb_path_ops` GIN index usable.
+fn zones_match(zones: &[String]) -> db::Condition {
+    db::any(zones.iter().map(|zone| db::raw!("zones @> jsonb_build_array({zone})")))
+}
+
+/// Score orders put rows without a score last; the primary key breaks every remaining tie.
+fn ordered<M>(query: db::Builder<M>, sort: Sort) -> db::Builder<M> {
+    match sort {
+        Sort::DateAsc => query.order_by(col("start_time").asc()).order_by(col("id").asc()),
+        Sort::DateDesc => query.order_by(col("start_time").desc()).order_by(col("id").desc()),
+        Sort::ScoreAsc => query
+            .order_by(db::raw!("(top_score is null)").asc())
+            .order_by(col("top_score").asc())
+            .order_by(col("id").asc()),
+        Sort::ScoreDesc => query
+            .order_by(db::raw!("(top_score is null)").asc())
+            .order_by(col("top_score").desc())
+            .order_by(col("id").desc()),
+    }
+}
+
+/// The row shape of the state marker query.
+#[derive(db::FromRow)]
+struct StateRow {
+    total: i64,
+    latest_update: Option<Timestamp>,
 }
