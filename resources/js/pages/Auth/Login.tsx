@@ -2,6 +2,7 @@ import { usePage } from 'inertia-adapter-solid';
 
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
+import { t } from '../../i18n';
 
 type LoginProps = {
     csrfToken?: string;
@@ -20,8 +21,8 @@ export default function Login() {
                     <span class="grid size-8 place-items-center rounded-control bg-accent text-xs font-bold text-accent-fg">
                         FM
                     </span>
-                    <h1 class="pt-2 text-lg font-semibold tracking-tight">Sign in to Frigate Monitor</h1>
-                    <p class="text-sm text-fg-muted">Use your local account. The NVR token stays on the server.</p>
+                    <h1 class="pt-2 text-lg font-semibold tracking-tight">{t('auth.title')}</h1>
+                    <p class="text-sm text-fg-muted">{t('auth.detail')}</p>
                 </div>
 
                 <form method="post" action="/login" class="space-y-4">
@@ -29,7 +30,7 @@ export default function Login() {
 
                     <div class="space-y-1.5">
                         <label for="email" class="block text-xs font-medium text-fg-muted">
-                            Email
+                            {t('auth.email')}
                         </label>
                         <Input
                             id="email"
@@ -44,7 +45,7 @@ export default function Login() {
 
                     <div class="space-y-1.5">
                         <label for="password" class="block text-xs font-medium text-fg-muted">
-                            Password
+                            {t('auth.password')}
                         </label>
                         <Input
                             id="password"
@@ -63,7 +64,7 @@ export default function Login() {
                     )}
 
                     <Button type="submit" class="w-full">
-                        Sign in
+                        {t('auth.submit')}
                     </Button>
                 </form>
             </section>

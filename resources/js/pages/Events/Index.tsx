@@ -37,7 +37,8 @@ import {
 } from '../../lib/events-store';
 import { LruCache } from '../../lib/lru';
 import { readHoverPreview } from '../../lib/settings';
-import { HOVER_PREVIEW_WARNING } from '../../lib/thumbnails';
+import { hoverPreviewWarning } from '../../lib/thumbnails';
+import { formatMoment, t } from '../../i18n';
 
 import EventGrid from './EventGrid';
 import FilterBar from './FilterBar';
@@ -76,10 +77,6 @@ function message(error: unknown): string {
 
 function isAbort(error: unknown): boolean {
     return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
-}
-
-function formatMoment(epoch: number): string {
-    return new Date(epoch * 1000).toLocaleString();
 }
 
 export type EventsPageProps = EventPageProps & {
@@ -539,10 +536,10 @@ export default function Index(props: EventsPageProps) {
 
             return {
                 tone: 'danger' as const,
-                title: 'Frigate sync is failing',
+                title: t('events.syncFailing.title'),
                 detail: failing?.lastError
                     ? `${failing.server}: ${failing.lastError}`
-                    : 'The last sync cycle did not finish cleanly.',
+                    : t('events.syncFailing.detail'),
                 moment: status.lastSyncAt,
             };
         }
@@ -550,9 +547,8 @@ export default function Index(props: EventsPageProps) {
         if (status.ok === null) {
             return {
                 tone: 'neutral' as const,
-                title: 'Sync status unknown',
-                detail:
-                    'No sync cycle has reported in this process yet, so new events may be missing.',
+                title: t('events.syncUnknown.title'),
+                detail: t('events.syncUnknown.detail'),
                 moment: status.lastSyncAt,
             };
         }
@@ -564,13 +560,16 @@ export default function Index(props: EventsPageProps) {
         <AppLayout>
             <section class="space-y-4">
                 <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h1 class="text-2xl font-semibold tracking-tight text-fg">Events</h1>
+                    <h1 class="text-2xl font-semibold tracking-tight text-fg">{t('events.title')}</h1>
                     <p class="text-sm text-fg-muted">
-                        {props.counts.total} matching · {items().length} loaded
+                        {t('events.summary', {
+                            matching: t('events.matching', { count: props.counts.total }),
+                            loaded: t('events.loaded', { count: items().length }),
+                        })}
                     </p>
                     <Show when={page.loading}>
                         <span class="text-xs text-fg-muted" role="status" aria-live="polite">
-                            loading more…
+                            {t('events.loadingMore')}
                         </span>
                     </Show>
                 </header>
@@ -591,7 +590,7 @@ export default function Index(props: EventsPageProps) {
                             <Show when={status().moment}>
                                 {(moment) => (
                                     <p class="ml-auto text-2xs text-fg-muted">
-                                        last success {formatMoment(moment())}
+                                        {t('events.lastSuccess', { moment: formatMoment(moment()) })}
                                     </p>
                                 )}
                             </Show>
@@ -602,7 +601,7 @@ export default function Index(props: EventsPageProps) {
                 <Show when={props.filterError}>
                     {(detail) => (
                         <div class="flex items-center gap-2 rounded-panel border border-warning/40 bg-warning/8 px-3 py-2" role="status">
-                            <Badge tone="warning">URL filters</Badge>
+                            <Badge tone="warning">{t('events.urlFilters')}</Badge>
                             <p class="text-xs text-fg-muted">{detail()}</p>
                         </div>
                     )}
@@ -625,8 +624,8 @@ export default function Index(props: EventsPageProps) {
                         class="flex flex-wrap items-center gap-2 rounded-panel border border-warning/40 bg-warning/8 px-3 py-2"
                         role="status"
                     >
-                        <Badge tone="warning">Hover previews</Badge>
-                        <p class="text-xs text-fg-muted">{HOVER_PREVIEW_WARNING}</p>
+                        <Badge tone="warning">{t('events.hoverPreview')}</Badge>
+                        <p class="text-xs text-fg-muted">{hoverPreviewWarning()}</p>
                     </div>
                 </Show>
 
@@ -635,7 +634,7 @@ export default function Index(props: EventsPageProps) {
                         <div class="flex flex-wrap items-center gap-3">
                             <ErrorState
                                 class="flex-1"
-                                title="Could not load the next page"
+                                title={t('events.loadNextFailed')}
                                 message={failure()}
                                 onRetry={loadNext}
                             />
@@ -643,22 +642,22 @@ export default function Index(props: EventsPageProps) {
                     )}
                 </Show>
 
-                <Show when={props.firstPage} fallback={<SkeletonGrid label="Loading events…" />}>
+                <Show when={props.firstPage} fallback={<SkeletonGrid label={t('events.loading')} />}>
                     <Show
                         when={items().length > 0}
                         fallback={
-                            <Show when={!page.loading} fallback={<SkeletonGrid label="Loading events…" />}>
+                            <Show when={!page.loading} fallback={<SkeletonGrid label={t('events.loading')} />}>
                                 <EmptyState
-                                    title="No events match these filters"
+                                    title={t('events.emptyFiltered.title')}
                                     description={
                                         hasActiveFilters(props.filters)
-                                            ? 'Try widening the time range, another camera, or reset the filters.'
-                                            : 'The sync has not written any events yet.'
+                                            ? t('events.emptyFiltered.description')
+                                            : t('events.emptySync.description')
                                     }
                                     action={
                                         <Show when={!isDraftEmpty(draft())}>
                                             <Button variant="secondary" size="sm" onClick={reset}>
-                                                Reset filters
+                                                {t('events.resetFilters')}
                                             </Button>
                                         </Show>
                                     }
@@ -676,11 +675,10 @@ export default function Index(props: EventsPageProps) {
                 </Show>
 
                 <p id={helpId} class="text-2xs text-fg-muted">
-                    Arrow keys move between cards, Enter opens the event, Tab enters and leaves the
-                    grid.
+                    {t('events.keyboardHelp')}
                 </p>
                 <p class="sr-only" role="status" aria-live="polite">
-                    {items().length} {items().length === 1 ? 'event' : 'events'} loaded
+                    {t('events.loadedAnnounce', { count: items().length })}
                 </p>
             </section>
         </AppLayout>

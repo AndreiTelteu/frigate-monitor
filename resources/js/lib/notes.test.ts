@@ -104,19 +104,26 @@ describe('tag lists', () => {
 describe('apiError', () => {
     it('prefers the app error envelope, then a validation message', () => {
         expect(
-            apiError({ error: { message: 'That tag belongs to another server.' } }, 422, 'Failed'),
+            apiError({ error: { message: 'That tag belongs to another server.' } }, 422),
         ).toBe('That tag belongs to another server.');
-        expect(apiError({ message: 'The body field is required.' }, 422, 'Failed')).toBe(
+        expect(apiError({ message: 'The body field is required.' }, 422)).toBe(
             'The body field is required.',
         );
     });
 
+    it('translates a stable server code instead of showing its English message', () => {
+        expect(
+            apiError(
+                { error: { code: 'invalid_query', message: 'The query parameters are invalid.' } },
+                422,
+            ),
+        ).toBe('The filters in this address are not valid. Adjust them and try again.');
+    });
+
     it('falls back to the status when the body has nothing readable', () => {
-        expect(apiError(null, 500, 'The note could not be saved')).toBe(
-            'The note could not be saved (status 500).',
-        );
-        expect(apiError({ error: { message: '  ' } }, 419, 'The request failed')).toBe(
-            'The request failed (status 419).',
+        expect(apiError(null, 500)).toBe('The request failed with status 500.');
+        expect(apiError({ error: { message: '  ' } }, 419)).toBe(
+            'The request failed with status 419.',
         );
     });
 });

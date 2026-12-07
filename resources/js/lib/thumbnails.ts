@@ -7,6 +7,8 @@
  * re-stream media.
  */
 
+import { t } from '../i18n';
+
 const PROXY_PREFIX = '/frigate';
 
 /** Cards above the fold: these load eagerly with high fetch priority, everything else is lazy. */
@@ -22,9 +24,10 @@ export const HOVER_PREVIEW_DELAY_MS = 400;
  */
 export const HOVER_PREVIEW_ENABLED: boolean = false;
 
-export const HOVER_PREVIEW_WARNING =
-    'Hover previews make the Frigate server run ffmpeg for every hovered card. Expect CPU load on ' +
-    'the NVR — keep this off on weak hardware.';
+/** The cost of the opt-in, translated at render time (the catalog owns the words). */
+export function hoverPreviewWarning(): string {
+    return t('settings.hoverPreview.warning');
+}
 
 /** An event id is a single path segment; empty means "no thumbnail", not a broken URL. */
 function mediaUrl(eventId: string, file: string): string {

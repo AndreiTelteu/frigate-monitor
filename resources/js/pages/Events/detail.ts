@@ -14,8 +14,10 @@
  */
 
 import { manifestTime, type TimelineClip } from '../../lib/vod';
+import { formatUnit, t } from '../../i18n';
 import { locateRange, type MergedRange } from '../../lib/ranges';
 import type { EventCardData } from '../../lib/events';
+import { apiErrorMessage } from '../../lib/api-errors';
 
 /** Landing a little past `start_time` skips the keyframe lead-in that precedes the event. */
 export const SEEK_CUSHION_SECONDS = 0.35;
@@ -121,23 +123,23 @@ export function timelineUrl(camera: string, startTime: number, eventId: string):
  */
 export function durationLabel(start: number, end: number | null): string {
     if (end === null) {
-        return 'in progress';
+        return t('time.inProgress');
     }
 
     const seconds = Math.max(0, Math.round((end - start) * 10) / 10);
 
     if (seconds < 60) {
-        return `${seconds.toFixed(1)} s`;
+        return formatUnit(seconds, 'second', 1);
     }
 
     const whole = Math.round(seconds);
     const minutes = Math.floor(whole / 60);
 
     if (minutes < 60) {
-        return `${minutes} min ${whole % 60} s`;
+        return `${formatUnit(minutes, 'minute')} ${formatUnit(whole % 60, 'second')}`;
     }
 
-    return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+    return `${formatUnit(Math.floor(minutes / 60), 'hour')} ${formatUnit(minutes % 60, 'minute')}`;
 }
 
 /**
@@ -195,15 +197,7 @@ export function planNavigation(
 }
 
 function errorMessage(body: unknown, status: number, what: string): string {
-    if (body && typeof body === 'object' && 'error' in body) {
-        const error = (body as { error?: { message?: unknown } }).error;
-
-        if (error && typeof error.message === 'string') {
-            return error.message;
-        }
-    }
-
-    return `${what} failed with status ${status}.`;
+    return apiErrorMessage(body, status);
 }
 
 async function getJson(url: string, signal: AbortSignal | undefined, what: string): Promise<unknown> {
@@ -230,7 +224,7 @@ export async function fetchReview(id: string, signal?: AbortSignal): Promise<Rev
     );
 
     if (!body || typeof body !== 'object' || typeof (body as ReviewResponse).hlsUrl !== 'string') {
-        throw new Error('The playback request returned an unexpected body.');
+        throw new Error(t('errors.unexpectedBody'));
     }
 
     return body as ReviewResponse;

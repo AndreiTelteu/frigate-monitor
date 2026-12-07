@@ -2,13 +2,12 @@ import { For, Show, type JSX } from 'solid-js';
 
 import Badge from '../../components/ui/Badge';
 import LabelBadge from '../../components/ui/LabelBadge';
+import { formatMoment, formatNumber, t } from '../../i18n';
 
 import { durationLabel, type EventDetail } from './detail';
 
-const moment = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
-
-function formatMoment(epoch: number | null): string {
-    return epoch === null ? 'in progress' : moment.format(new Date(epoch * 1000));
+function formatMomentOrOpen(epoch: number | null): string {
+    return epoch === null ? t('time.inProgress') : formatMoment(epoch);
 }
 
 /** The detection's plate, when the local row carries one. */
@@ -25,26 +24,26 @@ function plate(event: EventDetail): string | null {
 export default function EventMeta(props: { event: EventDetail }) {
     return (
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-xs">
-            <Row label="Camera">
+            <Row label={t('meta.camera')}>
                 <span class="font-mono">{props.event.camera}</span>
             </Row>
 
-            <Row label="Label">
+            <Row label={t('meta.label')}>
                 <LabelBadge label={props.event.label} />
             </Row>
 
             <Show when={props.event.sub_label}>
                 {(subLabel) => (
-                    <Row label="Sub-label">
+                    <Row label={t('meta.subLabel')}>
                         <span>{subLabel()}</span>
                     </Row>
                 )}
             </Show>
 
-            <Row label="Zones">
+            <Row label={t('meta.zones')}>
                 <Show
                     when={props.event.zones.length > 0}
-                    fallback={<span class="text-fg-subtle">none</span>}
+                    fallback={<span class="text-fg-subtle">{t('common.none')}</span>}
                 >
                     <span class="flex flex-wrap gap-1">
                         <For each={props.event.zones}>
@@ -58,52 +57,55 @@ export default function EventMeta(props: { event: EventDetail }) {
                 </Show>
             </Row>
 
-            <Row label="Score">
+            <Row label={t('meta.score')}>
                 <span class="font-mono">
                     {props.event.top_score === null ? (
-                        <span class="text-fg-subtle">unknown</span>
+                        <span class="text-fg-subtle">{t('common.unknown')}</span>
                     ) : (
-                        props.event.top_score.toFixed(2)
+                        formatNumber(props.event.top_score, { minimum: 2, maximum: 2 })
                     )}
                 </span>
             </Row>
 
-            <Row label="Start">
-                <span>{formatMoment(props.event.start_time)}</span>
+            <Row label={t('meta.start')}>
+                <span>{formatMomentOrOpen(props.event.start_time)}</span>
             </Row>
 
-            <Row label="End">
-                <span>{formatMoment(props.event.end_time)}</span>
+            <Row label={t('meta.end')}>
+                <span>{formatMomentOrOpen(props.event.end_time)}</span>
             </Row>
 
-            <Row label="Duration">
+            <Row label={t('meta.duration')}>
                 <span>{durationLabel(props.event.start_time, props.event.end_time)}</span>
             </Row>
 
-            <Row label="Plate">
-                <Show when={plate(props.event)} fallback={<span class="text-fg-subtle">not read</span>}>
+            <Row label={t('meta.plate')}>
+                <Show
+                    when={plate(props.event)}
+                    fallback={<span class="text-fg-subtle">{t('meta.notRead')}</span>}
+                >
                     {(value) => <span class="font-mono">{value()}</span>}
                 </Show>
             </Row>
 
-            <Row label="Recorded">
+            <Row label={t('meta.recorded')}>
                 <span class="flex flex-wrap gap-1">
                     <Badge tone={props.event.has_clip ? 'success' : 'neutral'}>
-                        {props.event.has_clip ? 'clip' : 'no clip'}
+                        {props.event.has_clip ? t('meta.clip') : t('meta.noClip')}
                     </Badge>
                     <Badge tone={props.event.has_snapshot ? 'success' : 'neutral'}>
-                        {props.event.has_snapshot ? 'snapshot' : 'no snapshot'}
+                        {props.event.has_snapshot ? t('meta.snapshot') : t('meta.noSnapshot')}
                     </Badge>
                 </span>
             </Row>
 
             <Show when={props.event.false_positive}>
-                <Row label="Review">
-                    <Badge tone="danger">marked false positive</Badge>
+                <Row label={t('meta.review')}>
+                    <Badge tone="danger">{t('meta.falsePositive')}</Badge>
                 </Row>
             </Show>
 
-            <Row label="Event id">
+            <Row label={t('meta.eventId')}>
                 <span class="font-mono break-all text-fg-subtle">{props.event.id}</span>
             </Row>
         </dl>

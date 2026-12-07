@@ -11,6 +11,7 @@ import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } 
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import Select from '../../components/ui/Select';
+import { t } from '../../i18n';
 import {
     HEVC_MIME,
     MAX_LIVE_STREAMS,
@@ -159,26 +160,26 @@ export default function LiveTile(props: LiveTileProps) {
      */
     const stateWord = createMemo(() => {
         if (props.paused) {
-            return 'paused';
+            return t('live.tile.paused');
         }
 
         if (codecBlock() === 'h265') {
-            return 'H.265 unsupported';
+            return t('live.tile.h265');
         }
 
         if (shownFailure()) {
-            return 'error';
+            return t('live.tile.error');
         }
 
         if (props.queued) {
-            return 'queued';
+            return t('live.tile.queued');
         }
 
         if (!props.active) {
-            return 'not started';
+            return t('live.tile.notStarted');
         }
 
-        return state() === 'playing' ? 'live' : 'connecting';
+        return state() === 'playing' ? t('live.tile.live') : t('live.tile.connecting');
     });
 
     let frameTimer: ReturnType<typeof setTimeout> | undefined;
@@ -280,7 +281,7 @@ export default function LiveTile(props: LiveTileProps) {
             ref={tile}
             data-camera={props.camera.name}
             role="group"
-            aria-label={`${name()} camera, ${stateWord()}`}
+            aria-label={t('live.tile.cameraState', { camera: name(), state: stateWord() })}
             class="group relative aspect-video overflow-hidden rounded-panel border border-line bg-black"
             onDblClick={toggleFullscreen}
         >
@@ -300,7 +301,7 @@ export default function LiveTile(props: LiveTileProps) {
             <Show when={props.paused}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/80 p-4 text-center">
                     <p class="text-xs text-fg-muted">
-                        Paused — the tab is hidden. Streams resume when you come back.
+                        {t('live.tile.pausedDetail')}
                     </p>
                 </div>
             </Show>
@@ -309,11 +310,11 @@ export default function LiveTile(props: LiveTileProps) {
                 <div class="absolute inset-0 grid place-items-center bg-canvas/85 p-4 text-center">
                     <div class="max-w-xs space-y-1" role="status" aria-live="polite">
                         <Badge tone="warning">H.265</Badge>
-                        <p class="text-sm font-medium text-fg">This stream is H.265</p>
+                        <p class="text-sm font-medium text-fg">{t('live.tile.h265.title')}</p>
                         <p class="text-xs text-fg-muted">
-                            go2rtc reports {streamCodecs()?.video.join(', ') || 'H.265'}, which this
-                            browser cannot decode. Pick a transcoded or sub-stream; the tile keeps
-                            showing the latest snapshot meanwhile.
+                            {t('live.tile.h265.detail', {
+                                codecs: streamCodecs()?.video.join(', ') || 'H.265',
+                            })}
                         </p>
                     </div>
                 </div>
@@ -323,15 +324,15 @@ export default function LiveTile(props: LiveTileProps) {
                 {(message) => (
                     <div class="absolute inset-0 grid place-items-center bg-canvas/85 p-4 text-center">
                         <div class="max-w-xs space-y-1" role="status" aria-live="polite">
-                            <Badge tone="danger">Live unavailable</Badge>
+                            <Badge tone="danger">{t('live.tile.failure.title')}</Badge>
                             <p class="text-xs text-fg-muted">{message()}</p>
                             <p class="text-2xs text-fg-muted">
                                 {shouldRetry(failures())
-                                    ? `Retrying automatically (attempt ${failures()}).`
-                                    : 'Automatic retries stopped.'}
+                                    ? t('live.tile.retrying', { count: failures() })
+                                    : t('live.tile.retriesStopped')}
                             </p>
                             <Button size="sm" variant="secondary" onClick={retryNow}>
-                                Retry now
+                                {t('live.tile.retryNow')}
                             </Button>
                         </div>
                     </div>
@@ -341,14 +342,14 @@ export default function LiveTile(props: LiveTileProps) {
             <Show when={!props.paused && props.queued}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/70 p-4 text-center">
                     <p class="text-xs text-fg-muted">
-                        Queued — {MAX_LIVE_STREAMS} streams are already running.
+                        {t('live.tile.queuedDetail', { max: MAX_LIVE_STREAMS })}
                     </p>
                 </div>
             </Show>
 
             <Show when={!props.paused && !props.active && !props.queued}>
                 <div class="absolute inset-0 grid place-items-center bg-canvas/60 p-4 text-center">
-                    <p class="text-xs text-fg-muted">Scroll into view to start</p>
+                    <p class="text-xs text-fg-muted">{t('live.tile.scrollIntoView')}</p>
                 </div>
             </Show>
 
@@ -362,7 +363,7 @@ export default function LiveTile(props: LiveTileProps) {
                         class="size-8 animate-spin rounded-full border-2 border-line-strong border-t-accent"
                         aria-hidden="true"
                     />
-                    <span class="sr-only">Connecting to {name()}…</span>
+                    <span class="sr-only">{t('live.tile.connectingTo', { camera: name() })}</span>
                 </div>
             </Show>
 
@@ -371,23 +372,23 @@ export default function LiveTile(props: LiveTileProps) {
 
                 <Show when={readyMs()}>
                     {(elapsed) => (
-                        <Badge tone="success" title="Time from connect to the first frame">
-                            <span class="sr-only">Ready in </span>
+                        <Badge tone="success" title={t('live.tile.readyInTitle')}>
+                            <span class="sr-only">{t('live.tile.readyIn')} </span>
                             {formatReadyMs(elapsed())}
                         </Badge>
                     )}
                 </Show>
 
                 <Show when={!readyMs()}>
-                    <Badge tone="neutral" title="Low-latency transport">
-                        <span class="sr-only">Latency </span>
+                    <Badge tone="neutral" title={t('live.tile.latencyTitle')}>
+                        <span class="sr-only">{t('live.tile.latency')} </span>
                         {props.latencyMode.toUpperCase()}
                     </Badge>
                 </Show>
 
                 <Show when={streamCodecs()?.video.length}>
                     <Badge tone="neutral">
-                        <span class="sr-only">Codec </span>
+                        <span class="sr-only">{t('live.tile.codec')} </span>
                         {streamCodecs()?.video.join(' / ').toUpperCase()}
                     </Badge>
                 </Show>
@@ -398,7 +399,7 @@ export default function LiveTile(props: LiveTileProps) {
                     size="sm"
                     variant="ghost"
                     class="text-white"
-                    aria-label={props.audio ? `Mute ${name()}` : `Unmute ${name()}`}
+                    aria-label={props.audio ? t('live.tile.mute', { camera: name() }) : t('live.tile.unmute', { camera: name() })}
                     onClick={() => props.onAudioChange(!props.audio)}
                 >
                     <span aria-hidden="true">{props.audio ? '🔊' : '🔇'}</span>
@@ -408,12 +409,12 @@ export default function LiveTile(props: LiveTileProps) {
                     <div class="w-24">
                         <Select
                             class="h-7 py-0 pr-7 text-2xs"
-                            aria-label={`Stream for ${name()}`}
+                            aria-label={t('live.tile.streamFor', { camera: name() })}
                             value={variant()}
                             onChange={(event) => chooseVariant(event.currentTarget.value)}
                         >
-                            <option value="main">main</option>
-                            <option value="sub">sub</option>
+                            <option value="main">{t('live.tile.main')}</option>
+                            <option value="sub">{t('live.tile.sub')}</option>
                         </Select>
                     </div>
                 </Show>
@@ -424,7 +425,9 @@ export default function LiveTile(props: LiveTileProps) {
                         variant="ghost"
                         class="text-white"
                         aria-label={
-                            fullscreen() ? `Exit fullscreen for ${name()}` : `Fullscreen ${name()}`
+                            fullscreen()
+                                ? t('live.tile.exitFullscreen', { camera: name() })
+                                : t('live.tile.fullscreen', { camera: name() })
                         }
                         onClick={toggleFullscreen}
                     >
@@ -434,10 +437,10 @@ export default function LiveTile(props: LiveTileProps) {
                     <a
                         class="rounded-control border border-white/20 px-2 py-1 text-2xs text-white/80 hover:border-white/40 hover:text-white"
                         href={cameraEventsUrl(props.camera.name)}
-                        title={`Open the events of ${name()}, newest first`}
-                        aria-label={`Open the last event of ${name()}`}
+                        title={t('live.tile.lastEventTitle', { camera: name() })}
+                        aria-label={t('live.tile.lastEventLabel', { camera: name() })}
                     >
-                        last event
+                        {t('live.tile.lastEvent')}
                     </a>
 
                     <a
@@ -445,10 +448,10 @@ export default function LiveTile(props: LiveTileProps) {
                         href={latestSnapshotUrl(props.camera.name)}
                         target="_blank"
                         rel="noreferrer"
-                        title="Open the current snapshot full size"
-                        aria-label={`Open the latest snapshot of ${name()} (opens in a new tab)`}
+                        title={t('live.tile.snapshotTitle')}
+                        aria-label={t('live.tile.snapshotLabel', { camera: name() })}
                     >
-                        snapshot
+                        {t('live.tile.snapshot')}
                     </a>
                 </div>
             </footer>

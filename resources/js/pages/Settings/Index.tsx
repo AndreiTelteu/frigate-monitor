@@ -5,11 +5,12 @@ import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
-import { HOVER_PREVIEW_WARNING } from '../../lib/thumbnails';
+import { hoverPreviewWarning } from '../../lib/thumbnails';
 import { formatAge } from '../../lib/health';
+import { LOCALES, DEFAULT_LOCALE, applyLocale, formatMoment, formatUnit, locale, t, type Locale, type MessageKey } from '../../i18n';
 import {
     LIVE_LAYOUTS,
-    MODE_INFO,
+
     PLAYBACK_MODES,
     PLAYBACK_RATES,
     readPreferences,
@@ -108,12 +109,12 @@ const SYNC_TONE: Record<SyncStatus['state'], 'neutral' | 'accent' | 'success' | 
     down: 'danger',
 };
 
-const SYNC_LABEL: Record<SyncStatus['state'], string> = {
-    idle: 'Idle — no server configured',
-    starting: 'Starting — no cycle reported yet',
-    ok: 'Healthy',
-    degraded: 'Degraded',
-    down: 'Failing',
+const SYNC_LABEL: Record<SyncStatus['state'], MessageKey> = {
+    idle: 'settings.sync.state.idle',
+    starting: 'settings.sync.state.starting',
+    ok: 'settings.sync.state.ok',
+    degraded: 'settings.sync.state.degraded',
+    down: 'settings.sync.state.down',
 };
 
 function storage(): Storage | null {
@@ -122,10 +123,10 @@ function storage(): Storage | null {
 
 function formatTime(seconds: number | null): string {
     if (seconds === null || !Number.isFinite(seconds)) {
-        return 'never';
+        return t('common.never');
     }
 
-    return new Date(seconds * 1_000).toLocaleString();
+    return formatMoment(seconds);
 }
 
 function cameraLabel(camera: CameraSummary): string {
@@ -183,8 +184,15 @@ export default function Index(props: SettingsProps) {
         storeHoverPreview(storageRef(), value);
     };
 
+    const chooseLanguage = (value: string) => {
+        const next = (LOCALES.includes(value as Locale) ? value : DEFAULT_LOCALE) as Locale;
+
+        applyLocale(next, storageRef());
+    };
+
     const resetAll = () => {
         resetPreferences(storageRef());
+        applyLocale(DEFAULT_LOCALE, storageRef());
 
         const defaults = readPreferences(
             storageRef(),
@@ -203,10 +211,9 @@ export default function Index(props: SettingsProps) {
         <AppLayout>
             <div class="space-y-5">
                 <header class="space-y-1">
-                    <h1 class="text-lg font-semibold tracking-tight text-fg">Settings</h1>
+                    <h1 class="text-lg font-semibold tracking-tight text-fg">{t('settings.title')}</h1>
                     <p class={HINT}>
-                        The Frigate server and its credentials, which cameras appear, and the playback
-                        preferences this browser remembers.
+                        {t('settings.intro')}
                     </p>
                 </header>
 
@@ -230,10 +237,9 @@ export default function Index(props: SettingsProps) {
                 <Show when={props.servers.length > 0}>
                     <section class={`${SECTION} space-y-3`}>
                         <div class="space-y-1">
-                            <h2 class={SECTION_TITLE}>Configured servers</h2>
+                            <h2 class={SECTION_TITLE}>{t('settings.servers.title')}</h2>
                             <p class={HINT}>
-                                One server is active in this version. The sync worker, the health check
-                                and the Frigate login all read the active row.
+                                {t('settings.servers.detail')}
                             </p>
                         </div>
 
@@ -242,16 +248,22 @@ export default function Index(props: SettingsProps) {
                                 {(server) => (
                                     <li class="flex flex-wrap items-center gap-2 rounded-control border border-line bg-surface-raised px-3 py-2">
                                         <Badge tone={server.isActive ? 'success' : 'neutral'}>
-                                            {server.isActive ? 'Active' : 'Inactive'}
+                                            {server.isActive
+                                                ? t('settings.servers.active')
+                                                : t('settings.servers.inactive')}
                                         </Badge>
                                         <span class="text-sm font-medium text-fg">{server.name}</span>
                                         <span class="font-mono text-xs text-fg-muted">{server.baseUrl}</span>
                                         <Badge tone={server.hasCredentials ? 'info' : 'warning'}>
-                                            {server.hasCredentials ? 'password stored' : 'no password'}
+                                            {server.hasCredentials
+                                                ? t('settings.servers.passwordStored')
+                                                : t('settings.servers.noPassword')}
                                         </Badge>
                                         <span class="text-2xs text-fg-subtle">
-                                            Frigate {server.frigateVersion ?? 'unknown'} · synced{' '}
-                                            {formatTime(server.lastSyncedAt)}
+                                            {t('settings.servers.synced', {
+                                                version: server.frigateVersion ?? t('common.unknown'),
+                                                moment: formatTime(server.lastSyncedAt),
+                                            })}
                                         </span>
                                         <Show when={server.lastError}>
                                             <span class="w-full text-xs text-danger">{server.lastError}</span>
@@ -267,17 +279,16 @@ export default function Index(props: SettingsProps) {
 
                 <section class={`${SECTION} space-y-4`}>
                     <div class="space-y-1">
-                        <h2 class={SECTION_TITLE}>Preferences</h2>
+                        <h2 class={SECTION_TITLE}>{t('settings.preferences.title')}</h2>
                         <p class={HINT}>
-                            Saved in this browser only — no account data leaves the server. The live
-                            grid and the player read these same values.
+                            {t('settings.preferences.detail')}
                         </p>
                     </div>
 
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div class="space-y-1.5">
                             <label for="pref-layout" class={FIELD_LABEL}>
-                                Live layout
+                                {t('settings.layout')}
                             </label>
                             <Select
                                 id="pref-layout"
@@ -292,7 +303,7 @@ export default function Index(props: SettingsProps) {
 
                         <div class="space-y-1.5">
                             <label for="pref-mode" class={FIELD_LABEL}>
-                                Review mode
+                                {t('settings.mode')}
                             </label>
                             <Select
                                 id="pref-mode"
@@ -301,16 +312,18 @@ export default function Index(props: SettingsProps) {
                             >
                                 <For each={PLAYBACK_MODES}>
                                     {(choice) => (
-                                        <option value={choice}>{MODE_INFO[choice].label}</option>
+                                        <option value={choice}>
+                                            {t(`show.mode.${choice}.label` as MessageKey)}
+                                        </option>
                                     )}
                                 </For>
                             </Select>
-                            <p class={HINT}>{MODE_INFO[mode()].description}</p>
+                            <p class={HINT}>{t(`show.mode.${mode()}.description` as MessageKey)}</p>
                         </div>
 
                         <div class="space-y-1.5">
                             <label for="pref-rate" class={FIELD_LABEL}>
-                                Playback speed
+                                {t('settings.rate')}
                             </label>
                             <Select
                                 id="pref-rate"
@@ -325,20 +338,40 @@ export default function Index(props: SettingsProps) {
 
                         <div class="space-y-1.5">
                             <label for="pref-camera" class={FIELD_LABEL}>
-                                Default camera
+                                {t('settings.defaultCamera')}
                             </label>
                             <Select
                                 id="pref-camera"
                                 value={defaultCamera() ?? ''}
                                 onChange={(event) => chooseDefaultCamera(event.currentTarget.value)}
                             >
-                                <option value="">No default</option>
+                                <option value="">{t('settings.noDefaultCamera')}</option>
                                 <For each={selectableCameras()}>
                                     {(camera) => (
                                         <option value={camera.name}>{cameraLabel(camera)}</option>
                                     )}
                                 </For>
                             </Select>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="pref-language" class={FIELD_LABEL}>
+                                {t('settings.language')}
+                            </label>
+                            <Select
+                                id="pref-language"
+                                value={locale()}
+                                onChange={(event) => chooseLanguage(event.currentTarget.value)}
+                            >
+                                <For each={LOCALES}>
+                                    {(choice) => (
+                                        <option value={choice}>
+                                            {t(`settings.language.${choice}` as MessageKey)}
+                                        </option>
+                                    )}
+                                </For>
+                            </Select>
+                            <p class={HINT}>{t('settings.language.detail')}</p>
                         </div>
                     </div>
 
@@ -351,9 +384,9 @@ export default function Index(props: SettingsProps) {
                                 onChange={(event) => chooseMuted(event.currentTarget.checked)}
                             />
                             <span>
-                                Mute by default
+                                {t('settings.muteByDefault')}
                                 <span class="block text-xs text-fg-muted">
-                                    The preferred mute state for the player.
+                                    {t('settings.muteByDefault.detail')}
                                 </span>
                             </span>
                         </label>
@@ -366,17 +399,17 @@ export default function Index(props: SettingsProps) {
                                 onChange={(event) => chooseHoverPreview(event.currentTarget.checked)}
                             />
                             <span>
-                                Hover previews on event cards
-                                <span class="block text-xs text-warning">{HOVER_PREVIEW_WARNING}</span>
+                                {t('settings.hoverPreview')}
+                                <span class="block text-xs text-warning">{hoverPreviewWarning()}</span>
                             </span>
                         </label>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
                         <Button variant="secondary" size="sm" onClick={resetAll}>
-                            Reset preferences
+                            {t('settings.reset')}
                         </Button>
-                        <span class={HINT}>Defaults: 2×2, review mode, 1×, muted, no default camera.</span>
+                        <span class={HINT}>{t('settings.reset.defaults')}</span>
                     </div>
                 </section>
 
@@ -394,12 +427,9 @@ function CredentialsNotice(props: { servers: ServerSummary[] }) {
     return (
         <Show when={missing()}>
             <div role="alert" class="rounded-panel border border-warning/40 bg-warning/8 px-3 py-2">
-                <p class="text-sm font-medium text-warning">No Frigate credentials are stored</p>
+                <p class="text-sm font-medium text-warning">{t('settings.credentials.title')}</p>
                 <p class="mt-1 text-xs text-fg-muted">
-                    The monitor currently talks to Frigate anonymously. That only works while Frigate's
-                    own authentication is disabled; add the username and password below so the sync
-                    worker and the browser's Frigate login can authenticate. Credentials are encrypted
-                    with the application key and are never sent back to the browser.
+                    {t('settings.credentials.detail')}
                 </p>
             </div>
         </Show>
@@ -450,7 +480,7 @@ function ServerSection(props: {
                     compatible: null,
                     latencyMs: 0,
                     reason: 'request_failed',
-                    message: `The probe request failed (${response.status}). Save the form and check the server.`,
+                    message: t('settings.server.probeFailed', { status: response.status }),
                 });
 
                 return;
@@ -464,7 +494,7 @@ function ServerSection(props: {
                 compatible: null,
                 latencyMs: 0,
                 reason: 'request_failed',
-                message: 'The probe request could not be sent. Check the connection and try again.',
+                message: t('settings.server.probeUnsent'),
             });
         } finally {
             setProbing(false);
@@ -474,10 +504,9 @@ function ServerSection(props: {
     return (
         <section class={`${SECTION} space-y-4`}>
             <div class="space-y-1">
-                <h2 class={SECTION_TITLE}>Frigate server</h2>
+                <h2 class={SECTION_TITLE}>{t('settings.server.title')}</h2>
                 <p class={HINT}>
-                    The address the sync worker calls. The password is write-only: it is encrypted and
-                    never read back into this page.
+                    {t('settings.server.detail')}
                 </p>
             </div>
 
@@ -486,14 +515,14 @@ function ServerSection(props: {
 
                 <div class="space-y-1.5">
                     <label for="base_url" class={FIELD_LABEL}>
-                        Base URL
+                        {t('settings.server.baseUrl')}
                     </label>
                     <Input
                         id="base_url"
                         name="base_url"
                         type="url"
                         required
-                        placeholder="http://frigate.local:5000"
+                        placeholder={t('settings.server.baseUrlHint')}
                         value={props.server?.baseUrl ?? ''}
                         invalid={Boolean(props.errors?.base_url)}
                     />
@@ -505,13 +534,13 @@ function ServerSection(props: {
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="space-y-1.5">
                         <label for="username" class={FIELD_LABEL}>
-                            Username
+                            {t('settings.server.username')}
                         </label>
                         <Input
                             id="username"
                             name="username"
                             autocomplete="username"
-                            placeholder="Leave empty when Frigate has auth disabled"
+                            placeholder={t('settings.server.usernameHint')}
                             value={props.server?.username ?? ''}
                             invalid={Boolean(props.errors?.username)}
                         />
@@ -519,7 +548,7 @@ function ServerSection(props: {
 
                     <div class="space-y-1.5">
                         <label for="password" class={FIELD_LABEL}>
-                            Password
+                            {t('settings.server.password')}
                         </label>
                         <Input
                             id="password"
@@ -528,8 +557,8 @@ function ServerSection(props: {
                             autocomplete="new-password"
                             placeholder={
                                 props.server?.hasCredentials
-                                    ? 'Leave blank to keep the stored password'
-                                    : 'Frigate password'
+                                    ? t('settings.server.passwordKeep')
+                                    : t('settings.server.passwordHint')
                             }
                             invalid={Boolean(props.errors?.password)}
                         />
@@ -542,39 +571,39 @@ function ServerSection(props: {
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="space-y-1.5">
                         <label for="verify_tls" class={FIELD_LABEL}>
-                            TLS certificate
+                            {t('settings.server.tls')}
                         </label>
                         <Select
                             id="verify_tls"
                             name="verify_tls"
                             value={props.server?.verifyTls === false ? '0' : '1'}
                         >
-                            <option value="1">Verify the certificate</option>
-                            <option value="0">Accept a self-signed certificate</option>
+                            <option value="1">{t('settings.server.tlsVerify')}</option>
+                            <option value="0">{t('settings.server.tlsSelfSigned')}</option>
                         </Select>
                     </div>
 
                     <div class="space-y-1.5">
                         <label for="is_active" class={FIELD_LABEL}>
-                            Server state
+                            {t('settings.server.state')}
                         </label>
                         <Select
                             id="is_active"
                             name="is_active"
                             value={props.server?.isActive === false ? '0' : '1'}
                         >
-                            <option value="1">Active — sync and probe this server</option>
-                            <option value="0">Inactive — keep the row, do not sync</option>
+                            <option value="1">{t('settings.server.stateActive')}</option>
+                            <option value="0">{t('settings.server.stateInactive')}</option>
                         </Select>
                     </div>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                    <Button type="submit">Save server</Button>
+                    <Button type="submit">{t('settings.server.save')}</Button>
                     <Button type="button" variant="secondary" disabled={probing()} onClick={() => void test()}>
-                        {probing() ? 'Testing…' : 'Test connection'}
+                        {probing() ? t('settings.server.testing') : t('settings.server.test')}
                     </Button>
-                    <span class={HINT}>Test calls /api/version without saving the form.</span>
+                    <span class={HINT}>{t('settings.server.testHint')}</span>
                 </div>
             </form>
 
@@ -590,10 +619,11 @@ function ServerSection(props: {
                     >
                         <div class="flex flex-wrap items-center gap-2">
                             <Badge tone={result().ok ? 'success' : 'danger'}>
-                                {result().ok ? 'Connected' : 'Failed'}
+                                {result().ok ? t('settings.server.connected') : t('settings.server.failed')}
                             </Badge>
                             <span class="font-mono text-xs text-fg-muted">
-                                {result().version ?? result().reason ?? 'no answer'} · {result().latencyMs} ms
+                                {result().version ?? result().reason ?? t('settings.server.noAnswer')} ·{' '}
+                                {formatUnit(result().latencyMs, 'millisecond')}
                             </span>
                         </div>
                         <p class="mt-1 text-xs text-fg-muted">{result().message}</p>
@@ -612,10 +642,9 @@ function CameraSection(props: {
     return (
         <section class={`${SECTION} space-y-4`}>
             <div class="space-y-1">
-                <h2 class={SECTION_TITLE}>Cameras</h2>
+                <h2 class={SECTION_TITLE}>{t('settings.cameras.title')}</h2>
                 <p class={HINT}>
-                    Disabled cameras disappear from the event filters, the live grid and the default
-                    camera list. The display name is what the filters and tiles show.
+                    {t('settings.cameras.detail')}
                 </p>
             </div>
 
@@ -623,8 +652,7 @@ function CameraSection(props: {
                 when={props.cameras.length > 0}
                 fallback={
                     <p class={HINT}>
-                        No cameras yet. The catalogue is filled by the first successful sync with
-                        Frigate.
+                        {t('settings.cameras.empty')}
                     </p>
                 }
             >
@@ -640,18 +668,18 @@ function CameraSection(props: {
                                     <input type="hidden" name="_token" value={props.csrfToken} />
 
                                     <div class="space-y-1.5">
-                                        <span class={FIELD_LABEL}>Camera</span>
+                                        <span class={FIELD_LABEL}>{t('settings.cameras.camera')}</span>
                                         <span class="block font-mono text-sm text-fg">{camera.name}</span>
                                         <span class="text-2xs text-fg-subtle">
                                             {camera.width && camera.height
                                                 ? `${camera.width}×${camera.height}`
-                                                : 'resolution unknown'}
+                                                : t('settings.cameras.resolutionUnknown')}
                                         </span>
                                     </div>
 
                                     <div class="space-y-1.5">
                                         <label for={`friendly-${camera.id}`} class={FIELD_LABEL}>
-                                            Display name
+                                            {t('settings.cameras.displayName')}
                                         </label>
                                         <Input
                                             id={`friendly-${camera.id}`}
@@ -664,20 +692,20 @@ function CameraSection(props: {
 
                                     <div class="space-y-1.5">
                                         <label for={`enabled-${camera.id}`} class={FIELD_LABEL}>
-                                            Visibility
+                                            {t('settings.cameras.visibility')}
                                         </label>
                                         <Select
                                             id={`enabled-${camera.id}`}
                                             name="enabled"
                                             value={camera.enabled ? '1' : '0'}
                                         >
-                                            <option value="1">Shown</option>
-                                            <option value="0">Hidden</option>
+                                            <option value="1">{t('settings.cameras.shown')}</option>
+                                            <option value="0">{t('settings.cameras.hidden')}</option>
                                         </Select>
                                     </div>
 
                                     <Button type="submit" variant="secondary" size="sm">
-                                        Save
+                                        {t('settings.save')}
                                     </Button>
                                 </form>
                             </li>
@@ -697,10 +725,9 @@ function CacheSection(props: {
     return (
         <section class={`${SECTION} space-y-4`}>
             <div class="space-y-1">
-                <h2 class={SECTION_TITLE}>Cache retention</h2>
+                <h2 class={SECTION_TITLE}>{t('settings.cache.title')}</h2>
                 <p class={HINT}>
-                    Event metadata is kept locally for this many days so the grid opens without the
-                    NVR. Recordings never live here; Frigate keeps and deletes the media itself.
+                    {t('settings.cache.detail')}
                 </p>
             </div>
 
@@ -709,7 +736,7 @@ function CacheSection(props: {
 
                 <div class="w-40 space-y-1.5">
                     <label for="retention_days" class={FIELD_LABEL}>
-                        Days of metadata
+                        {t('settings.cache.days')}
                     </label>
                     <Input
                         id="retention_days"
@@ -724,12 +751,15 @@ function CacheSection(props: {
                 </div>
 
                 <Button type="submit" variant="secondary" size="sm">
-                    Save retention
+                    {t('settings.cache.save')}
                 </Button>
 
                 <p class={`${HINT} w-full`}>
-                    Allowed {props.cache.minDays}–{props.cache.maxDays} days; the default is{' '}
-                    {props.cache.defaultDays}.
+                    {t('settings.cache.allowed', {
+                        min: props.cache.minDays,
+                        max: props.cache.maxDays,
+                        default: props.cache.defaultDays,
+                    })}
                 </p>
                 <Show when={props.errors?.retention_days}>
                     <p class="text-xs text-danger">{props.errors?.retention_days}</p>
@@ -744,45 +774,46 @@ function SyncSection(props: { sync: SyncStatus; csrfToken: string }) {
         <section class={`${SECTION} space-y-4`}>
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div class="space-y-1">
-                    <h2 class={SECTION_TITLE}>Sync</h2>
+                    <h2 class={SECTION_TITLE}>{t('settings.sync.title')}</h2>
                     <p class={HINT}>
-                        The worker polls Frigate every 15 s in this process. A manual run uses the same
-                        cycle and writes its result to the status below.
+                        {t('settings.sync.detail')}
                     </p>
                 </div>
 
                 <form method="post" action="/settings/sync">
                     <input type="hidden" name="_token" value={props.csrfToken} />
                     <Button type="submit" size="sm">
-                        Sync now
+                        {t('settings.sync.now')}
                     </Button>
                 </form>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-                <Badge tone={SYNC_TONE[props.sync.state]}>{SYNC_LABEL[props.sync.state]}</Badge>
+                <Badge tone={SYNC_TONE[props.sync.state]}>{t(SYNC_LABEL[props.sync.state])}</Badge>
                 <span class="text-xs text-fg-muted">
-                    Last successful cycle {formatAge(props.sync.lastSyncAgeSeconds)} ago
+                    {t('settings.sync.lastCycle', { age: formatAge(props.sync.lastSyncAgeSeconds) })}
                     <Show when={props.sync.stale}>
                         {' '}
-                        — stale, expected within {formatAge(props.sync.staleAfterSeconds)}
+                        {t('settings.sync.stale', {
+                            age: formatAge(props.sync.staleAfterSeconds),
+                        })}
                     </Show>
                 </span>
             </div>
 
             <dl class="grid gap-3 text-xs sm:grid-cols-3">
                 <div class="rounded-control border border-line bg-surface-raised px-3 py-2">
-                    <dt class="text-fg-subtle">Synced cameras</dt>
+                    <dt class="text-fg-subtle">{t('settings.sync.syncedCameras')}</dt>
                     <dd class="text-sm font-medium text-fg">{props.sync.cached.syncedCameras}</dd>
                 </div>
                 <div class="rounded-control border border-line bg-surface-raised px-3 py-2">
-                    <dt class="text-fg-subtle">Newest cached event</dt>
+                    <dt class="text-fg-subtle">{t('settings.sync.newestEvent')}</dt>
                     <dd class="text-sm font-medium text-fg">
                         {formatTime(props.sync.cached.newestEventAt)}
                     </dd>
                 </div>
                 <div class="rounded-control border border-line bg-surface-raised px-3 py-2">
-                    <dt class="text-fg-subtle">Last cycle</dt>
+                    <dt class="text-fg-subtle">{t('settings.sync.lastCycleLabel')}</dt>
                     <dd class="text-sm font-medium text-fg">{formatTime(props.sync.lastSyncAt)}</dd>
                 </div>
             </dl>
@@ -794,15 +825,20 @@ function SyncSection(props: { sync: SyncStatus; csrfToken: string }) {
                             <li class="rounded-control border border-line bg-surface-raised px-3 py-2 text-xs">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <Badge tone={server.ok ? 'success' : 'danger'}>
-                                        {server.ok ? 'Healthy' : 'Failing'}
+                                        {server.ok ? t('settings.sync.healthy') : t('settings.sync.failing')}
                                     </Badge>
                                     <span class="font-medium text-fg">{server.server}</span>
                                     <span class="text-fg-muted">
-                                        {server.lastRows} row(s) in {server.lastDurationMs} ms
+                                        {t('settings.sync.rowsLabel', {
+                                            count: server.lastRows,
+                                            ms: server.lastDurationMs,
+                                        })}
                                     </span>
                                     <Show when={server.degradedCameras.length > 0}>
                                         <span class="text-warning">
-                                            {server.degradedCameras.length} camera(s) failed
+                                            {t('settings.sync.camerasFailed', {
+                                                count: server.degradedCameras.length,
+                                            })}
                                         </span>
                                     </Show>
                                 </div>

@@ -12,6 +12,8 @@
 
 import { createSignal, type Accessor } from 'solid-js';
 
+import { formatNumber, formatUnit, t } from '../i18n';
+
 import type { ServerStatus } from './events';
 
 export const HEALTH_URL = '/api/health';
@@ -231,37 +233,44 @@ export function parseHealth(value: unknown): HealthReport | null {
 /** `42s`, `3 min`, `2 h`, `1 d`; a missing age is said, not hidden. */
 export function formatAge(seconds: number | null | undefined): string {
     if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
-        return 'at an unknown time';
+        return t('time.unknown');
     }
 
     const total = Math.max(0, Math.round(seconds));
 
-    if (total < 60) return `${total}s`;
-    if (total < 3_600) return `${Math.floor(total / 60)} min`;
-    if (total < 86_400) return `${Math.floor(total / 3_600)} h`;
+    if (total < 60) return t('time.ageSeconds', { value: formatNumber(total, { maximum: 0 }) });
+    if (total < 3_600) return formatUnit(Math.floor(total / 60), 'minute');
+    if (total < 86_400) return formatUnit(Math.floor(total / 3_600), 'hour');
 
-    return `${Math.floor(total / 86_400)} d`;
+    return formatUnit(Math.floor(total / 86_400), 'day');
 }
 
 function outageDetail(frigate: FrigateHealth, sync: SyncHealth): string {
     const reason = frigate.reason;
 
     if (reason === 'no_server') {
-        return 'No Frigate server is configured yet, so nothing is being synced.';
+        return t('health.frigateDown.noServer');
     }
 
     if (reason === 'unauthorized' || reason === 'forbidden') {
-        return 'Frigate rejected the monitor credential. Nothing new will sync until it is fixed.';
+        return t('health.frigateDown.unauthorized');
     }
 
-    const last =
-        sync.lastSyncAgeSeconds !== null ? ` Last successful sync ${formatAge(sync.lastSyncAgeSeconds)} ago.` : '';
+    const age =
+        sync.lastSyncAgeSeconds !== null ? formatAge(sync.lastSyncAgeSeconds) : null;
+    const cached = sync.cached.syncedCameras > 0;
 
-    if (sync.cached.syncedCameras > 0) {
-        return `Events and recordings shown are from the cache.${last} New events sync as soon as Frigate answers again.`;
+    if (cached && age !== null) {
+        return t('health.frigateDown.cached.aged', { age });
     }
 
-    return `No events have been cached yet.${last} New events sync as soon as Frigate answers again.`;
+    if (cached) {
+        return t('health.frigateDown.cached.unknownAge');
+    }
+
+    return age !== null
+        ? t('health.frigateDown.empty.aged', { age })
+        : t('health.frigateDown.empty.unknownAge');
 }
 
 /**
@@ -283,15 +292,15 @@ export function healthBanners(report: HealthReport | null): HealthBanner[] {
         banners.push({
             key: 'frigate',
             tone: 'danger',
-            title: 'Frigate unavailable — showing cached data',
+            title: t('health.frigateDown.title'),
             detail: outageDetail(frigate, sync),
         });
     } else if (sync.state === 'down') {
         banners.push({
             key: 'sync',
             tone: 'danger',
-            title: 'Sync is failing',
-            detail: 'The last cycle could not finish. Events shown are from the cache and catch up when it succeeds.',
+            title: t('health.syncDown.title'),
+            detail: t('health.syncDown.detail'),
         });
     }
 
@@ -299,8 +308,8 @@ export function healthBanners(report: HealthReport | null): HealthBanner[] {
         banners.push({
             key: 'stale',
             tone: 'warning',
-            title: 'Sync has stopped reporting',
-            detail: `The last successful cycle was ${formatAge(sync.lastSyncAgeSeconds)} ago. New events may be missing.`,
+            title: t('health.stale.title'),
+            detail: t('health.stale.detail', { age: formatAge(sync.lastSyncAgeSeconds) }),
         });
     }
 
@@ -308,11 +317,11 @@ export function healthBanners(report: HealthReport | null): HealthBanner[] {
         banners.push({
             key: 'starting',
             tone: 'info',
-            title: 'Sync is starting',
+            title: t('health.starting.title'),
             detail:
                 sync.cached.syncedCameras > 0
-                    ? 'The worker has not completed a cycle since this process started; cached events are shown meanwhile.'
-                    : 'The worker has not completed its first cycle yet, so there is no cached data to show.',
+                    ? t('health.starting.cached')
+                    : t('health.starting.empty'),
         });
     }
 
@@ -320,8 +329,10 @@ export function healthBanners(report: HealthReport | null): HealthBanner[] {
         banners.push({
             key: 'version',
             tone: 'warning',
-            title: `Frigate ${frigate.version ?? 'build'} is not supported`,
-            detail: 'This app targets Frigate 0.18.x. Exact seek and timelines are disabled; events, live and recorded video keep working.',
+            title: t('health.version.title', {
+                version: frigate.version ?? t('health.version.build'),
+            }),
+            detail: t('health.version.detail'),
         });
     }
 
@@ -337,8 +348,8 @@ export function healthBanners(report: HealthReport | null): HealthBanner[] {
         banners.push({
             key: 'cameras',
             tone: 'warning',
-            title: 'Some cameras are not syncing',
-            detail: `${cameras.size || 'Some'} camera${cameras.size === 1 ? '' : 's'} failed in the last cycle; their newest events may be missing.`,
+            title: t('health.cameras.title'),
+            detail: t('health.cameras.detail', { count: cameras.size || 1 }),
         });
     }
 
@@ -346,8 +357,8 @@ export function healthBanners(report: HealthReport | null): HealthBanner[] {
         banners.push({
             key: 'redis',
             tone: 'info',
-            title: 'Redis unavailable — running degraded',
-            detail: 'Caching and login rate limiting fall back to in-process state. Nothing is blocked; a restart forgets them.',
+            title: t('health.redis.title'),
+            detail: t('health.redis.detail'),
         });
     }
 
@@ -355,8 +366,8 @@ export function healthBanners(report: HealthReport | null): HealthBanner[] {
         banners.push({
             key: 'go2rtc',
             tone: 'warning',
-            title: 'Live view unavailable',
-            detail: 'go2rtc did not answer, so live cameras will not start. Snapshots and recorded video still work.',
+            title: t('health.go2rtc.title'),
+            detail: t('health.go2rtc.detail'),
         });
     }
 

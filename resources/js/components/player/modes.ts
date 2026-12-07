@@ -11,6 +11,7 @@
  */
 
 import { locateRange, type MergedRange } from '../../lib/ranges';
+import type { MessageKey } from '../../i18n';
 
 export const PLAYBACK_MODES = ['single', 'review', 'continuous', 'loop'] as const;
 
@@ -33,22 +34,23 @@ export const PLAYBACK_RATES = [0.5, 1, 1.5, 2, 4] as const;
 export const MIN_PLAYBACK_RATE = 0.5;
 export const MAX_PLAYBACK_RATE = 4;
 
-export const MODE_INFO: Record<PlaybackMode, { label: string; description: string }> = {
+/** Catalog keys, so the mode picker reads in the current language. */
+export const MODE_INFO: Record<PlaybackMode, { label: MessageKey; description: MessageKey }> = {
     single: {
-        label: 'Single',
-        description: 'Play only this event; stop when it ends.',
+        label: 'show.mode.single.label',
+        description: 'show.mode.single.description',
     },
     review: {
-        label: 'Review',
-        description: 'After this event plus 2 s, jump to the next recorded event.',
+        label: 'show.mode.review.label',
+        description: 'show.mode.review.description',
     },
     continuous: {
-        label: 'Continuous',
-        description: 'Play the whole recorded range without skipping.',
+        label: 'show.mode.continuous.label',
+        description: 'show.mode.continuous.description',
     },
     loop: {
-        label: 'Loop',
-        description: 'Replay this event when it ends.',
+        label: 'show.mode.loop.label',
+        description: 'show.mode.loop.description',
     },
 };
 

@@ -6,6 +6,10 @@
  * dance pure, so the ordering and de-duplication rules are testable without a DOM.
  */
 
+import type { MessageKey } from '../i18n';
+
+import { apiErrorMessage } from './api-errors';
+
 export type NoteItem = {
     id: number;
     body: string;
@@ -75,22 +79,14 @@ export function availableToAttach(
 }
 
 /**
- * The message to show for a failed write: the app's `{ error: { message } }`, the validation
- * payload's `message`, or the fallback with the status the browser saw.
+ * The message to show for a failed write: the translated server code, the app's
+ * `{ error: { message } }`, the validation payload's `message`, or the fallback with the status the
+ * browser saw.
  */
-export function apiError(body: unknown, status: number, fallback: string): string {
-    if (body && typeof body === 'object') {
-        const error = (body as { error?: { message?: unknown } }).error;
-        const message = (body as { message?: unknown }).message;
-
-        if (error && typeof error.message === 'string' && error.message.trim() !== '') {
-            return error.message;
-        }
-
-        if (typeof message === 'string' && message.trim() !== '') {
-            return message;
-        }
-    }
-
-    return `${fallback} (status ${status}).`;
+export function apiError(
+    body: unknown,
+    status: number,
+    fallback: MessageKey = 'errors.requestFailed',
+): string {
+    return apiErrorMessage(body, status, fallback);
 }

@@ -6,6 +6,7 @@ import Dialog from '../../components/ui/Dialog';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import type { CameraOption, LabelCount, Sort } from '../../lib/events';
+import { t, type MessageKey } from '../../i18n';
 import {
     deleteView,
     findView,
@@ -37,11 +38,11 @@ export type FilterBarProps = {
 const LABEL = 'text-2xs font-medium tracking-[0.14em] text-fg-subtle uppercase';
 const FIELD = 'space-y-1.5';
 
-const SORTS: Array<{ value: Sort; label: string }> = [
-    { value: 'date_desc', label: 'Newest first' },
-    { value: 'date_asc', label: 'Oldest first' },
-    { value: 'score_desc', label: 'Highest score' },
-    { value: 'score_asc', label: 'Lowest score' },
+const SORTS: Array<{ value: Sort; label: MessageKey }> = [
+    { value: 'date_desc', label: 'filter.sort.date_desc' },
+    { value: 'date_asc', label: 'filter.sort.date_asc' },
+    { value: 'score_desc', label: 'filter.sort.score_desc' },
+    { value: 'score_asc', label: 'filter.sort.score_asc' },
 ];
 
 function countFor(counts: LabelCount[], label: string): number | undefined {
@@ -51,7 +52,7 @@ function countFor(counts: LabelCount[], label: string): number | undefined {
 export default function FilterBar(props: FilterBarProps) {
     const patch = (values: Partial<FilterDraft>) => props.onChange({ ...props.draft, ...values });
 
-    const [views, setViews] = createSignal<SavedView[]>([...props.savedViews]);
+    const [views, setViews] = createSignal<SavedView[]>([...(props.savedViews ?? [])]);
     const [selected, setSelected] = createSignal('');
     const [editor, setEditor] = createSignal<'save' | 'rename' | null>(null);
     const [name, setName] = createSignal('');
@@ -90,7 +91,7 @@ export default function FilterBar(props: FilterBarProps) {
         const value = name().trim();
 
         if (!value) {
-            setNotice('A name is required.');
+            setNotice(t('filter.editor.nameRequired'));
             return;
         }
 
@@ -107,7 +108,7 @@ export default function FilterBar(props: FilterBarProps) {
                 }
 
                 if (findView(views(), value, view.id)) {
-                    setNotice(`A view named “${value}” already exists.`);
+                    setNotice(t('filter.editor.exists', { name: value }));
                     return;
                 }
 
@@ -120,9 +121,7 @@ export default function FilterBar(props: FilterBarProps) {
 
                 if (existing && replaceTarget()?.id !== existing.id) {
                     setReplaceTarget(existing);
-                    setNotice(
-                        `“${existing.name}” already exists. Replace its filters with the current ones?`,
-                    );
+                    setNotice(t('filter.editor.replaceQuestion', { name: existing.name }));
                     return;
                 }
 
@@ -174,14 +173,14 @@ export default function FilterBar(props: FilterBarProps) {
     return (
         <>
             <form
-                aria-label="Event filters"
+                aria-label={t('filter.form')}
                 class="space-y-4 rounded-panel border border-line bg-surface/60 p-4"
                 onSubmit={(event) => event.preventDefault()}
             >
                 <div class="flex flex-wrap items-end gap-3">
                     <div class={`${FIELD} min-w-[14rem] flex-1`}>
                         <label class={LABEL} for="events-saved-view">
-                            Saved view
+                            {t('filter.savedView')}
                         </label>
                         <Select
                             id="events-saved-view"
@@ -198,7 +197,7 @@ export default function FilterBar(props: FilterBarProps) {
                                 }
                             }}
                         >
-                            <option value="">Apply a saved view…</option>
+                            <option value="">{t('filter.applySavedView')}</option>
                             <For each={views()}>
                                 {(view) => <option value={String(view.id)}>{view.name}</option>}
                             </For>
@@ -206,7 +205,7 @@ export default function FilterBar(props: FilterBarProps) {
                     </div>
 
                     <Button variant="secondary" size="sm" onClick={() => openEditor('save')}>
-                        Save current view
+                        {t('filter.saveCurrentView')}
                     </Button>
 
                     <Show when={selectedView()}>
@@ -217,7 +216,7 @@ export default function FilterBar(props: FilterBarProps) {
                                     size="sm"
                                     onClick={() => openEditor('rename')}
                                 >
-                                    Rename
+                                    {t('filter.rename')}
                                 </Button>
                                 <Button
                                     variant="ghost"
@@ -227,7 +226,7 @@ export default function FilterBar(props: FilterBarProps) {
                                         setPendingDelete(view());
                                     }}
                                 >
-                                    Delete
+                                    {t('filter.delete')}
                                 </Button>
                             </>
                         )}
@@ -242,11 +241,11 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <fieldset class={`${FIELD} sm:col-span-2`}>
-                    <legend class={LABEL}>Camera</legend>
+                    <legend class={LABEL}>{t('filter.camera')}</legend>
                     <div class="flex flex-wrap gap-1.5">
                         <Show
                             when={props.cameras.length > 0}
-                            fallback={<p class="text-xs text-fg-subtle">No cameras synced yet.</p>}
+                            fallback={<p class="text-xs text-fg-subtle">{t('filter.noCameras')}</p>}
                         >
                             <For each={props.cameras}>
                                 {(camera) => {
@@ -272,14 +271,14 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-label">
-                        Label
+                        {t('filter.label')}
                     </label>
                     <Select
                         id="events-filter-label"
                         value={props.draft.labels}
                         onChange={(event) => patch({ labels: event.currentTarget.value })}
                     >
-                        <option value="">Any label</option>
+                        <option value="">{t('filter.anyLabel')}</option>
                         <For each={props.labels}>
                             {(label) => (
                                 <option value={label}>
@@ -294,13 +293,13 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-sub-label">
-                        Sub-label
+                        {t('filter.subLabel')}
                     </label>
                     <Input
                         id="events-filter-sub-label"
                         type="text"
                         autocomplete="off"
-                        placeholder="alice, delivery van"
+                        placeholder={t('filter.subLabelHint')}
                         value={props.draft.subLabels}
                         onChange={(event) => patch({ subLabels: event.currentTarget.value })}
                     />
@@ -308,13 +307,13 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-zone">
-                        Zone
+                        {t('filter.zone')}
                     </label>
                     <Input
                         id="events-filter-zone"
                         type="text"
                         autocomplete="off"
-                        placeholder="driveway, garden"
+                        placeholder={t('filter.zoneHint')}
                         value={props.draft.zones}
                         onChange={(event) => patch({ zones: event.currentTarget.value })}
                     />
@@ -322,7 +321,7 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-after">
-                        From
+                        {t('filter.from')}
                     </label>
                     <Input
                         id="events-filter-after"
@@ -335,7 +334,7 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-before">
-                        To
+                        {t('filter.to')}
                     </label>
                     <Input
                         id="events-filter-before"
@@ -348,7 +347,7 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-min-score">
-                        Min score
+                        {t('filter.minScore')}
                     </label>
                     <Input
                         id="events-filter-min-score"
@@ -365,7 +364,7 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-max-score">
-                        Max score
+                        {t('filter.maxScore')}
                     </label>
                     <Input
                         id="events-filter-max-score"
@@ -382,7 +381,7 @@ export default function FilterBar(props: FilterBarProps) {
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-has-clip">
-                        Clip
+                        {t('filter.clip')}
                     </label>
                     <Select
                         id="events-filter-has-clip"
@@ -391,15 +390,15 @@ export default function FilterBar(props: FilterBarProps) {
                             patch({ hasClip: event.currentTarget.value as FilterDraft['hasClip'] })
                         }
                     >
-                        <option value="">Any</option>
-                        <option value="true">Has clip</option>
-                        <option value="false">Snapshot only</option>
+                        <option value="">{t('filter.any')}</option>
+                        <option value="true">{t('filter.hasClip')}</option>
+                        <option value="false">{t('filter.snapshotOnly')}</option>
                     </Select>
                 </div>
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-in-progress">
-                        State
+                        {t('filter.state')}
                     </label>
                     <Select
                         id="events-filter-in-progress"
@@ -410,22 +409,22 @@ export default function FilterBar(props: FilterBarProps) {
                             })
                         }
                     >
-                        <option value="">Any</option>
-                        <option value="true">In progress</option>
-                        <option value="false">Finished</option>
+                        <option value="">{t('filter.any')}</option>
+                        <option value="true">{t('filter.inProgress')}</option>
+                        <option value="false">{t('filter.finished')}</option>
                     </Select>
                 </div>
 
                 <div class={FIELD}>
                     <label class={LABEL} for="events-filter-sort">
-                        Sort
+                        {t('filter.sort')}
                     </label>
                     <Select
                         id="events-filter-sort"
                         value={props.draft.sort}
                         onChange={(event) => patch({ sort: event.currentTarget.value as Sort })}
                     >
-                        <For each={SORTS}>{(option) => <option value={option.value}>{option.label}</option>}</For>
+                        <For each={SORTS}>{(option) => <option value={option.value}>{t(option.label)}</option>}</For>
                     </Select>
                 </div>
             </div>
@@ -433,13 +432,13 @@ export default function FilterBar(props: FilterBarProps) {
             <div class="flex flex-wrap items-end gap-3">
                 <div class={`${FIELD} min-w-[16rem] flex-1`}>
                     <label class={LABEL} for="events-filter-q">
-                        Search
+                        {t('filter.search')}
                     </label>
                     <Input
                         id="events-filter-q"
                         type="search"
                         autocomplete="off"
-                        placeholder="plate, description, sub-label…"
+                        placeholder={t('filter.searchHint')}
                         value={props.draft.q}
                         onInput={(event) => patch({ q: event.currentTarget.value })}
                     />
@@ -451,25 +450,25 @@ export default function FilterBar(props: FilterBarProps) {
                     disabled={isDraftEmpty(props.draft)}
                     onClick={props.onReset}
                 >
-                    Reset filters
+                    {t('events.resetFilters')}
                 </Button>
             </div>
         </form>
 
             <Dialog
                 open={editor() !== null}
-                title={editor() === 'rename' ? 'Rename saved view' : 'Save current view'}
+                title={editor() === 'rename' ? t('filter.editor.renameTitle') : t('filter.editor.saveTitle')}
                 description={
                     editor() === 'rename'
-                        ? 'Only the name changes; the saved filters stay the same.'
-                        : 'The current URL filters are saved under this name.'
+                        ? t('filter.editor.renameDescription')
+                        : t('filter.editor.saveDescription')
                 }
                 onClose={closeEditor}
             >
                 <form class="space-y-3" onSubmit={submit}>
                     <div class={FIELD}>
                         <label class={LABEL} for="events-saved-view-name">
-                            Name
+                            {t('filter.editor.name')}
                         </label>
                         <Input
                             id="events-saved-view-name"
@@ -497,14 +496,14 @@ export default function FilterBar(props: FilterBarProps) {
 
                     <div class="flex justify-end gap-2">
                         <Button variant="secondary" size="sm" onClick={closeEditor}>
-                            Cancel
+                            {t('common.cancel')}
                         </Button>
                         <Button type="submit" size="sm" disabled={busy()}>
                             {replaceTarget()
-                                ? 'Replace'
+                                ? t('common.replace')
                                 : editor() === 'rename'
-                                  ? 'Rename'
-                                  : 'Save'}
+                                  ? t('common.rename')
+                                  : t('common.save')}
                         </Button>
                     </div>
                 </form>
@@ -512,15 +511,15 @@ export default function FilterBar(props: FilterBarProps) {
 
             <Dialog
                 open={pendingDelete() !== null}
-                title="Delete saved view"
-                description="Only the saved filters are removed. The events they point at are not touched."
+                title={t('filter.deleteView.title')}
+                description={t('filter.deleteView.description')}
                 onClose={() => {
                     setPendingDelete(null);
                     setNotice(null);
                 }}
             >
                 <p class="text-sm text-fg">
-                    Delete “{pendingDelete()?.name}”?
+                    {t('filter.deleteView.question', { name: pendingDelete()?.name ?? '' })}
                 </p>
 
                 <Show when={notice()}>
@@ -540,10 +539,10 @@ export default function FilterBar(props: FilterBarProps) {
                             setNotice(null);
                         }}
                     >
-                        Cancel
+                        {t('common.cancel')}
                     </Button>
                     <Button variant="danger" size="sm" disabled={busy()} onClick={confirmDelete}>
-                        Delete
+                        {t('common.delete')}
                     </Button>
                 </div>
             </Dialog>

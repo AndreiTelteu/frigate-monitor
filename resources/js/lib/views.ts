@@ -7,6 +7,10 @@
  * machine. This module keeps the list operations and the two JSON writes in one place.
  */
 
+import { t } from '../i18n';
+
+import { apiErrorMessage } from './api-errors';
+
 /** The URL's filter object: the query parameter names and the text values they carry. */
 export type UrlFilters = Record<string, string | string[]>;
 
@@ -75,23 +79,7 @@ export function removeView(views: readonly SavedView[], id: number): SavedView[]
 
 /** The app's `{ message, errors }` envelope, or the first field message it carries. */
 function errorMessage(body: unknown, status: number): string {
-    if (body && typeof body === 'object') {
-        const { message, errors } = body as { message?: unknown; errors?: unknown };
-
-        if (errors && typeof errors === 'object') {
-            for (const messages of Object.values(errors)) {
-                if (Array.isArray(messages) && typeof messages[0] === 'string' && messages[0]) {
-                    return messages[0];
-                }
-            }
-        }
-
-        if (typeof message === 'string' && message.trim() !== '') {
-            return message;
-        }
-    }
-
-    return `The saved view request failed with status ${status}.`;
+    return apiErrorMessage(body, status);
 }
 
 async function write<T>(
@@ -131,7 +119,7 @@ export async function saveView(
     });
 
     if (!saved) {
-        throw new Error('The saved view response was empty.');
+        throw new Error(t('errors.emptyResponse'));
     }
 
     return saved.view;
@@ -151,7 +139,7 @@ export async function updateView(
     );
 
     if (!saved) {
-        throw new Error('The saved view response was empty.');
+        throw new Error(t('errors.emptyResponse'));
     }
 
     return saved.view;

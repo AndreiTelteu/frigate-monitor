@@ -13,6 +13,7 @@ import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
 import { cx } from '../../lib/classes';
+import { t } from '../../i18n';
 import {
     LIVE_LAYOUTS,
     MAX_LIVE_STREAMS,
@@ -148,23 +149,32 @@ export default function LiveGrid(props: LivePageProps) {
         const paused = !pageVisible();
 
         if (paused) {
-            return `${props.cameras.length} cameras · paused while the tab is hidden`;
+            return t('live.summaryPaused', {
+                cameras: t('live.cameras', { count: props.cameras.length }),
+            });
         }
 
         return queued.length > 0
-            ? `${props.cameras.length} cameras · ${streaming.length} streaming · ${queued.length} queued`
-            : `${props.cameras.length} cameras · ${streaming.length} streaming`;
+            ? t('live.summaryQueued', {
+                  cameras: t('live.cameras', { count: props.cameras.length }),
+                  streaming: t('live.streaming', { count: streaming.length }),
+                  queued: t('live.queuedCount', { count: queued.length }),
+              })
+            : t('live.summary', {
+                  cameras: t('live.cameras', { count: props.cameras.length }),
+                  streaming: t('live.streaming', { count: streaming.length }),
+              });
     });
 
     return (
         <section class="space-y-4">
             <header class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <h1 class="text-2xl font-semibold tracking-tight text-fg">Live</h1>
+                <h1 class="text-2xl font-semibold tracking-tight text-fg">{t('live.title')}</h1>
                 <p class="text-sm text-fg-muted" role="status" aria-live="polite">
                     {summary()}
                 </p>
 
-                <div class="ml-auto flex items-center gap-1" role="group" aria-label="Grid layout">
+                <div class="ml-auto flex items-center gap-1" role="group" aria-label={t('live.gridLayout')}>
                     <For each={LIVE_LAYOUTS}>
                         {(option) => (
                             <Button
@@ -186,10 +196,9 @@ export default function LiveGrid(props: LivePageProps) {
                     role="status"
                     aria-live="polite"
                 >
-                    <Badge tone="warning">go2rtc unavailable</Badge>
+                    <Badge tone="warning">{t('live.go2rtc.title')}</Badge>
                     <p class="text-xs text-fg-muted">
-                        The stream list could not be read, so every tile falls back to its latest
-                        snapshot.
+                        {t('live.go2rtc.detail')}
                         <Show when={props.go2rtcStatus.message}>
                             {(message) => <span class="text-fg-muted"> {message()}</span>}
                         </Show>
@@ -201,8 +210,8 @@ export default function LiveGrid(props: LivePageProps) {
                 when={props.cameras.length > 0}
                 fallback={
                     <EmptyState
-                        title="No cameras"
-                        description="Frigate reported no camera and go2rtc restreams none, so there is nothing to watch. The sync creates cameras from the NVR's config."
+                        title={t('live.empty.title')}
+                        description={t('live.empty.description')}
                     />
                 }
             >
@@ -230,11 +239,7 @@ export default function LiveGrid(props: LivePageProps) {
             </Show>
 
             <p class="text-2xs text-fg-muted">
-                Tiles start when they scroll into view; at most {MAX_LIVE_STREAMS} streams run at
-                once, and the least visible tile gives up its slot first. Only one tile plays audio —
-                unmuting another moves the lane. A hidden tab stops every stream and restarts the
-                visible ones on return. Every tile has a fullscreen button (or double-click it with a
-                mouse).
+                {t('live.help', { max: MAX_LIVE_STREAMS })}
             </p>
         </section>
     );

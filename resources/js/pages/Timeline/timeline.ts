@@ -7,6 +7,7 @@
  * zooming only changes the window, it never re-fetches coverage.
  */
 
+import { formatDuration as formatIntlDuration, formatClock, formatDay, formatHour, formatHourNumber, t } from '../../i18n';
 import { labelDisplayName } from '../../lib/labels';
 
 export type Span = {
@@ -183,61 +184,11 @@ export function markerDuration(marker: Marker): number | null {
     return Math.max(0, marker.end_time - marker.start_time);
 }
 
-const clock = new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-});
+export { formatClock, formatDay, formatHour, formatHourNumber };
 
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-});
-
-const hourFormat = new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-});
-
-const hourNumberFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
-
-/** The hour number in the browser's locale, for the hour strip. */
-export function formatHourNumber(epoch: number): string {
-    return hourNumberFormat.format(new Date(epoch * 1000));
-}
-
-/** `HH:MM:SS` in the browser's timezone, from epoch seconds. */
-export function formatClock(epoch: number): string {
-    return clock.format(new Date(epoch * 1000));
-}
-
-/** `HH:MM` in the browser's timezone, for the ruler. */
-export function formatHour(epoch: number): string {
-    return hourFormat.format(new Date(epoch * 1000));
-}
-
-/** The day label in the browser's timezone, from the window start. */
-export function formatDay(epoch: number): string {
-    return dayFormat.format(new Date(epoch * 1000));
-}
-
+/** Seconds → `45 s`, `1 min 5 s`, `2 h 10 min`, in the current locale. */
 export function formatDuration(seconds: number): string {
-    const total = Math.max(0, Math.round(seconds));
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const rest = total % 60;
-
-    if (hours > 0) {
-        return `${hours} h ${minutes} min`;
-    }
-
-    if (minutes > 0) {
-        return `${minutes} min ${rest} s`;
-    }
-
-    return `${rest} s`;
+    return formatIntlDuration(seconds);
 }
 
 /** Tooltip copy: time, label, duration. */
@@ -247,7 +198,7 @@ export function markerTooltip(marker: Marker): string {
     return [
         formatClock(marker.start_time),
         labelDisplayName(marker.label),
-        duration === null ? 'in progress' : formatDuration(duration),
+        duration === null ? t('time.inProgress') : formatDuration(duration),
     ].join(' · ');
 }
 

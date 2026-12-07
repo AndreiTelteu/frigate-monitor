@@ -1,6 +1,7 @@
 import { Show, createEffect, createUniqueId, splitProps, type JSX } from 'solid-js';
 
 import { cx } from '../../lib/classes';
+import { t } from '../../i18n';
 
 import Button from './Button';
 
@@ -96,7 +97,7 @@ export default function Dialog(props: DialogProps) {
                 </div>
                 <button
                     type="button"
-                    aria-label="Close dialog"
+                    aria-label={t('common.closeDialog')}
                     class="-mt-1 -mr-1 grid size-7 shrink-0 place-items-center rounded-control text-fg-subtle transition-colors hover:bg-white/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     onClick={() => local.onClose()}
                 >
@@ -120,7 +121,7 @@ export default function Dialog(props: DialogProps) {
             <Show when={!local.footer}>
                 <div class="flex justify-end border-t border-line px-5 py-3">
                     <Button variant="secondary" size="sm" onClick={() => local.onClose()}>
-                        Close
+                        {t('common.close')}
                     </Button>
                 </div>
             </Show>

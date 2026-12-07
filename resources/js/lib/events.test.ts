@@ -171,7 +171,7 @@ describe('fetchEventPage', () => {
         );
 
         await expect(fetchEventPage(filters(), 0)).rejects.toThrow(
-            'The query parameters are invalid.',
+            'The filters in this address are not valid. Adjust them and try again.',
         );
     });
 
@@ -181,6 +181,6 @@ describe('fetchEventPage', () => {
             vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ nope: true }) })),
         );
 
-        await expect(fetchEventPage(filters(), 0)).rejects.toThrow('unexpected body');
+        await expect(fetchEventPage(filters(), 0)).rejects.toThrow('unexpected response');
     });
 });

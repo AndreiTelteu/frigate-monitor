@@ -6,6 +6,7 @@ import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
 import Select from '../../components/ui/Select';
 import { labelColor, labelDisplayName } from '../../lib/labels';
+import { t } from '../../i18n';
 
 import {
     eventUrl,
@@ -134,7 +135,7 @@ export default function TimelineView(props: TimelinePageProps) {
     return (
         <section class="space-y-4">
             <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h1 class="text-2xl font-semibold tracking-tight text-fg">Timeline</h1>
+                <h1 class="text-2xl font-semibold tracking-tight text-fg">{t('timeline.title')}</h1>
                 <p class="text-sm text-fg-muted">
                     {props.cameras.find((option) => option.name === props.camera)?.friendlyName ??
                         props.camera}
@@ -142,17 +143,19 @@ export default function TimelineView(props: TimelinePageProps) {
                     {formatDay(range().start)}
                 </p>
                 <Badge tone={zoom().level === 'hour' ? 'accent' : 'neutral'}>
-                    {zoom().level === 'hour' ? 'hour view' : 'day view'}
+                    {zoom().level === 'hour' ? t('timeline.hourView') : t('timeline.dayView')}
                 </Badge>
                 <Show when={props.markers.length > 0}>
-                    <span class="text-xs text-fg-muted">{props.markers.length} events</span>
+                    <span class="text-xs text-fg-muted">
+                        {t('timeline.events', { count: props.markers.length })}
+                    </span>
                 </Show>
             </header>
 
             <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div class={FIELD}>
                     <label class={LABEL} for="timeline-camera">
-                        Camera
+                        {t('timeline.camera')}
                     </label>
                     <Select
                         id="timeline-camera"
@@ -171,13 +174,13 @@ export default function TimelineView(props: TimelinePageProps) {
 
                 <div class={`${FIELD} sm:col-span-1 lg:col-span-2`}>
                     <span class={LABEL} id="timeline-day-label">
-                        Day
+                        {t('timeline.day')}
                     </span>
                     <div class="flex items-center gap-1.5" role="group" aria-labelledby="timeline-day-label">
                         <Button
                             variant="secondary"
                             size="sm"
-                            aria-label="Previous day with recordings"
+                            aria-label={t('timeline.previousDay')}
                             disabled={previousDay() === null}
                             onClick={() => {
                                 const day = previousDay();
@@ -190,7 +193,7 @@ export default function TimelineView(props: TimelinePageProps) {
                             ◀
                         </Button>
                         <Select
-                            aria-label="Day with recordings"
+                            aria-label={t('timeline.dayWithRecordings')}
                             value={props.day}
                             onChange={(event) => go(props.camera, event.currentTarget.value)}
                         >
@@ -204,7 +207,7 @@ export default function TimelineView(props: TimelinePageProps) {
                         <Button
                             variant="secondary"
                             size="sm"
-                            aria-label="Next day with recordings"
+                            aria-label={t('timeline.nextDay')}
                             disabled={nextDay() === null}
                             onClick={() => {
                                 const day = nextDay();
@@ -221,7 +224,7 @@ export default function TimelineView(props: TimelinePageProps) {
 
                 <div class={FIELD}>
                     <span class={LABEL} id="timeline-zoom-label">
-                        Zoom
+                        {t('timeline.zoom')}
                     </span>
                     <div class="flex gap-1.5" role="group" aria-labelledby="timeline-zoom-label">
                         <Button
@@ -230,7 +233,7 @@ export default function TimelineView(props: TimelinePageProps) {
                             aria-pressed={zoom().level === 'day'}
                             onClick={() => setZoom({ level: 'day' })}
                         >
-                            Day
+                            {t('timeline.day')}
                         </Button>
                         <Button
                             size="sm"
@@ -247,7 +250,7 @@ export default function TimelineView(props: TimelinePageProps) {
                                 })
                             }
                         >
-                            Hour
+                            {t('timeline.hour')}
                         </Button>
                     </div>
                 </div>
@@ -259,7 +262,7 @@ export default function TimelineView(props: TimelinePageProps) {
                         class="rounded-control border border-warning/40 bg-warning/8 px-3 py-2 text-xs text-fg-muted"
                         role="status"
                     >
-                        The NVR could not be read: {detail()}
+                        {t('timeline.nvrError', { detail: detail() })}
                     </p>
                 )}
             </Show>
@@ -289,7 +292,7 @@ export default function TimelineView(props: TimelinePageProps) {
 
                     <div
                         role="group"
-                        aria-label={`Recordings timeline for ${props.camera} on ${props.day}`}
+                        aria-label={t('timeline.track', { camera: props.camera, day: props.day })}
                         class="relative h-32 cursor-zoom-in overflow-hidden rounded-panel border border-line bg-surface"
                         onClick={(event) =>
                             zoomToHourAt(event.clientX, event.currentTarget)
@@ -345,7 +348,7 @@ export default function TimelineView(props: TimelinePageProps) {
                         </For>
                     </div>
 
-                    <div class="grid auto-cols-fr grid-flow-col gap-px" role="group" aria-label="Hours">
+                    <div class="grid auto-cols-fr grid-flow-col gap-px" role="group" aria-label={t('timeline.hours')}>
                         <For each={hours()}>
                             {(hour, index) => {
                                 const active = () => {
@@ -370,7 +373,7 @@ export default function TimelineView(props: TimelinePageProps) {
                                             'outline outline-1 outline-accent':
                                                 active(),
                                         }}
-                                        aria-label={`Show ${formatHour(hour)}`}
+                                        aria-label={t('timeline.showHour', { hour: formatHour(hour) })}
                                         aria-pressed={active()}
                                         title={formatHour(hour)}
                                         data-hour={hour}
@@ -386,7 +389,7 @@ export default function TimelineView(props: TimelinePageProps) {
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-fg-muted">
                         <span class="flex items-center gap-1">
                             <span class="inline-block h-2 w-4 rounded-[1px] bg-success/40" />
-                            recorded
+                            {t('timeline.recorded')}
                         </span>
                         <span class="flex items-center gap-1">
                             <span
@@ -396,15 +399,14 @@ export default function TimelineView(props: TimelinePageProps) {
                                         'repeating-linear-gradient(45deg, var(--color-line-strong) 0 1px, transparent 1px 4px)',
                                 }}
                             />
-                            no recording
+                            {t('timeline.noRecording')}
                         </span>
                         <span class="flex items-center gap-1">
                             <span class="inline-block h-2 w-4 rounded-[1px] bg-label-person" />
-                            event, coloured by label
+                            {t('timeline.markerLegend')}
                         </span>
                         <span class="ml-auto">
-                            click a bar to open the event; click the track to zoom to that hour, or
-                            use the hour buttons below from the keyboard
+                            {t('timeline.trackHint')}
                         </span>
                     </div>
 
@@ -423,14 +425,14 @@ export default function TimelineView(props: TimelinePageProps) {
                         <span class="text-sm text-fg">{formatClock(marker().start_time)}</span>
                         <span class="text-xs text-fg-muted">
                             {markerDuration(marker()) === null
-                                ? 'in progress'
+                                ? t('time.inProgress')
                                 : formatDuration(markerDuration(marker()) as number)}
                         </span>
                         <a
                             class="ml-auto rounded-control border border-line-strong bg-surface-raised px-3 py-1.5 text-sm text-fg hover:bg-surface-overlay"
                             href={eventUrl(marker().id, marker().start_time)}
                         >
-                            Open in player <span aria-hidden="true">→</span>
+                            {t('timeline.openInPlayer')} <span aria-hidden="true">→</span>
                         </a>
                     </div>
                 )}
@@ -440,8 +442,11 @@ export default function TimelineView(props: TimelinePageProps) {
                 <Show when={props.error}>
                     {(detail) => (
                         <EmptyState
-                            title="This day could not be loaded"
-                            description={`The NVR did not answer for ${props.day}: ${detail()}`}
+                            title={t('timeline.emptyError.title')}
+                            description={t('timeline.emptyError.description', {
+                                day: props.day,
+                                detail: detail(),
+                            })}
                             action={
                                 <Show when={newestDay()}>
                                     {(day) => (
@@ -450,7 +455,7 @@ export default function TimelineView(props: TimelinePageProps) {
                                             size="sm"
                                             onClick={() => go(props.camera, day())}
                                         >
-                                            Go to {day()}
+                                            {t('timeline.goToDay', { day: day() })}
                                         </Button>
                                     )}
                                 </Show>
@@ -461,8 +466,11 @@ export default function TimelineView(props: TimelinePageProps) {
 
                 <Show when={!props.error}>
                     <EmptyState
-                        title="No recordings on this day"
-                        description={`${props.camera} has no recorded video for ${props.day}. Pick another day with recordings.`}
+                        title={t('timeline.empty.title')}
+                        description={t('timeline.empty.description', {
+                            camera: props.camera,
+                            day: props.day,
+                        })}
                         action={
                             <Show when={newestDay()}>
                                 {(day) => (
@@ -471,7 +479,7 @@ export default function TimelineView(props: TimelinePageProps) {
                                         size="sm"
                                         onClick={() => go(props.camera, day())}
                                     >
-                                        Go to {day()}
+                                        {t('timeline.goToDay', { day: day() })}
                                     </Button>
                                 )}
                             </Show>

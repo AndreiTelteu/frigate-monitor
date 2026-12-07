@@ -13,6 +13,7 @@ import {
 } from 'solid-js';
 
 import { cx } from '../../lib/classes';
+import { t } from '../../i18n';
 import Button from '../ui/Button';
 import ErrorState from '../ui/ErrorState';
 import Select from '../ui/Select';
@@ -110,10 +111,10 @@ export default function HlsPlayer(props: HlsPlayerProps) {
         }
 
         if (phase() === 'loading') {
-            return 'Loading recording…';
+            return t('show.player.loading');
         }
 
-        return playing() ? `Playing at ${rate()}× speed` : 'Paused';
+        return playing() ? t('show.player.playingAt', { rate: rate() }) : t('show.player.paused');
     });
 
     const changeRate = (value: number) => {
@@ -191,8 +192,8 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                 // No retry: the same segments would fail again. A `sub`-stream manifest has to be
                 // requested from the server and passed in as `src`; the client never builds it.
                 fail(
-                    'Unsupported video codec',
-                    'The browser cannot decode this recording. Reload with the camera’s sub-stream manifest if one is available.',
+                    t('show.player.unsupportedCodec.title'),
+                    t('show.player.unsupportedCodec.message'),
                     `${data.type}: ${data.details}`,
                 );
                 return;
@@ -206,8 +207,8 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                 }
 
                 fail(
-                    'Playback failed',
-                    'The browser stopped on a media error after one recovery attempt.',
+                    t('show.player.failed.title'),
+                    t('show.player.failed.media'),
                     `${data.type}: ${data.details}`,
                 );
                 return;
@@ -225,14 +226,14 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                 }
 
                 fail(
-                    'Recording unavailable',
-                    `The manifest or its segments did not load after ${NETWORK_RETRY_LIMIT} retries.`,
+                    t('show.player.unavailable.title'),
+                    t('show.player.unavailable.message', { count: NETWORK_RETRY_LIMIT }),
                     `${data.type}: ${data.details}`,
                 );
                 return;
             }
 
-            fail('Playback failed', 'The player stopped on an unexpected error.', `${data.type}: ${data.details}`);
+            fail(t('show.player.failed.title'), t('show.player.failed.unexpected'), `${data.type}: ${data.details}`);
         });
 
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -289,8 +290,8 @@ export default function HlsPlayer(props: HlsPlayerProps) {
         void Promise.resolve(video.play()).catch((reason: unknown) => {
             setPhase('error');
             setError({
-                title: 'Playback blocked',
-                message: 'The browser refused to start playback.',
+                title: t('show.player.blocked.title'),
+                message: t('show.player.blocked.message'),
                 details: String(reason),
             });
         });
@@ -337,7 +338,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
             ref={surface}
             class={cx('overflow-hidden rounded-panel border border-line bg-black', local.class)}
             role="group"
-            aria-label="Recording player"
+            aria-label={t('show.player.recording')}
             aria-keyshortcuts="Space K M F ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight , . 1 2 3 4"
             data-player-surface="true"
             tabindex="0"
@@ -423,8 +424,8 @@ export default function HlsPlayer(props: HlsPlayerProps) {
 
                         setPhase('error');
                         setError({
-                            title: 'Playback failed',
-                            message: 'The browser could not load this HLS stream natively.',
+                            title: t('show.player.failed.title'),
+                            message: t('show.player.failed.native'),
                             details: video.error?.message,
                         });
                     }}
@@ -449,7 +450,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                                 message={playerError().message}
                                 details={playerError().details}
                                 onRetry={retry}
-                                retryLabel="Reload player"
+                                retryLabel={t('show.player.reload')}
                             />
                         </div>
                     )}
@@ -461,7 +462,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                     <Button
                         variant="ghost"
                         size="sm"
-                        aria-label={playing() ? 'Pause' : 'Play'}
+                        aria-label={playing() ? t('show.player.pause') : t('show.player.play')}
                         onClick={togglePlayback}
                     >
                         <span aria-hidden="true">{playing() ? '❚❚' : '▶'}</span>
@@ -470,14 +471,14 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                     <Button
                         variant="ghost"
                         size="sm"
-                        aria-label={muted() ? 'Unmute' : 'Mute'}
+                        aria-label={muted() ? t('show.player.unmute') : t('show.player.mute')}
                         onClick={toggleMute}
                     >
                         <span aria-hidden="true">{muted() ? '🔇' : '🔊'}</span>
                     </Button>
 
                     <div class="ml-auto flex items-center gap-2 text-xs text-fg-muted">
-                        <span id={speedLabelId}>Speed</span>
+                        <span id={speedLabelId}>{t('show.player.speed')}</span>
                         <div class="w-20">
                             <Select
                                 class="h-8 py-1 pr-7 text-xs"
@@ -498,7 +499,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={pip() ? 'Exit picture in picture' : 'Picture in picture'}
+                                aria-label={pip() ? t('show.player.exitPip') : t('show.player.pip')}
                                 onClick={() => void togglePip()}
                             >
                                 <span aria-hidden="true">⧉</span>
@@ -508,7 +509,7 @@ export default function HlsPlayer(props: HlsPlayerProps) {
                         <Button
                             variant="ghost"
                             size="sm"
-                            aria-label={fullscreen() ? 'Exit fullscreen' : 'Fullscreen'}
+                            aria-label={fullscreen() ? t('show.player.exitFullscreen') : t('show.player.fullscreen')}
                             onClick={toggleFullscreen}
                         >
                             <span aria-hidden="true">⛶</span>

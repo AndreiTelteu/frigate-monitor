@@ -6,6 +6,8 @@
  * The page only wires signals to these decisions.
  */
 
+import { formatUnit } from '../i18n';
+
 export const LIVE_LAYOUTS = ['1x1', '2x2', '3x3'] as const;
 
 export type LiveLayout = (typeof LIVE_LAYOUTS)[number];
@@ -246,5 +248,7 @@ export function codecWarning(codecs: LiveCodecs | null | undefined, supportsHevc
 
 /** Time to first frame, the only latency the client can honestly measure on its own. */
 export function formatReadyMs(ms: number): string {
-    return ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(1)} s`;
+    return ms < 1_000
+        ? formatUnit(ms, 'millisecond')
+        : formatUnit(ms / 1_000, 'second', 1);
 }

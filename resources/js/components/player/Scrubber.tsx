@@ -17,6 +17,7 @@ import {
 } from '../../lib/scrubber';
 import { thumbnailUrl } from '../../lib/thumbnails';
 import { wallTime, type TimelineClip } from '../../lib/vod';
+import { t } from '../../i18n';
 
 export type ScrubberProps = {
     /** The element the player attached; the scrubber only reads and writes `currentTime`. */
@@ -265,14 +266,15 @@ export default function Scrubber(props: ScrubberProps) {
             <div
                 ref={track}
                 role="slider"
-                aria-label="Recording position"
+                aria-label={t('show.scrubber.position')}
                 aria-orientation="horizontal"
                 aria-valuemin={0}
                 aria-valuemax={Math.round(duration())}
                 aria-valuenow={Math.round(position())}
-                aria-valuetext={`${formatClock(wallTime(position() * 1000, props.clips))} of ${formatClock(
-                    wallTime(duration() * 1000, props.clips),
-                )}`}
+                aria-valuetext={t('show.scrubber.range', {
+                    from: formatClock(wallTime(position() * 1000, props.clips)),
+                    to: formatClock(wallTime(duration() * 1000, props.clips)),
+                })}
                 aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight PageUp PageDown Home End"
                 aria-disabled={usable() ? undefined : 'true'}
                 tabindex={usable() ? 0 : -1}

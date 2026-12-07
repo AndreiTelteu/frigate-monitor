@@ -44,7 +44,6 @@ import Skeleton from '../../components/ui/Skeleton';
 import AppLayout from '../../layouts/AppLayout';
 import {
     addTag,
-    apiError,
     availableToAttach,
     draftNote,
     insertNote,
@@ -56,6 +55,8 @@ import {
 } from '../../lib/notes';
 import { clipFileName, shareUrl, sharedPosition } from '../../lib/share';
 import { wallTime } from '../../lib/vod';
+import { apiErrorMessage } from '../../lib/api-errors';
+import { formatDuration as formatIntlDuration, formatMoment as formatIntlMoment, t } from '../../i18n';
 
 import EventMeta from './EventMeta';
 import {
@@ -103,16 +104,12 @@ const ACTION =
     'hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ' +
     'focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
 
-const moment = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
-
 function formatMoment(epoch: number | null): string {
-    return epoch === null ? 'in progress' : moment.format(new Date(epoch * 1000));
+    return epoch === null ? t('time.inProgress') : formatIntlMoment(epoch);
 }
 
 function formatDuration(seconds: number): string {
-    const minutes = Math.round(seconds / 60);
-
-    return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+    return formatIntlDuration(seconds);
 }
 
 function message(error: unknown): string {
@@ -161,7 +158,7 @@ export default function Show(props: ShowProps) {
                 return props.playback;
             }
 
-            throw new Error(props.playbackError ?? 'The playback payload is not available.');
+            throw new Error(props.playbackError ?? t('show.playbackMissing'));
         },
     );
 
@@ -222,7 +219,7 @@ export default function Show(props: ShowProps) {
         const payload: unknown = await response.json().catch(() => null);
 
         if (!response.ok) {
-            throw new Error(apiError(payload, response.status, 'The request failed'));
+            throw new Error(apiErrorMessage(payload, response.status));
         }
 
         return payload;
@@ -238,7 +235,7 @@ export default function Show(props: ShowProps) {
         const body = noteDraft().trim();
 
         if (!body) {
-            setNoteError('Write a note before saving it.');
+            setNoteError(t('show.note.empty'));
             return;
         }
 
@@ -253,7 +250,7 @@ export default function Show(props: ShowProps) {
             const payload = (await write('POST', notesUrl(), { body })) as { note?: NoteItem };
 
             if (!payload?.note) {
-                throw new Error('The note was saved, but the server sent no note back.');
+                throw new Error(t('show.note.savedWithoutNote'));
             }
 
             setNotes((list) => resolveNote(list, draft.id, payload.note as NoteItem));
@@ -273,7 +270,7 @@ export default function Show(props: ShowProps) {
 
         if (
             typeof window !== 'undefined' &&
-            !window.confirm('Delete this note? This cannot be undone.')
+            !window.confirm(t('show.notes.deleteConfirm'))
         ) {
             return;
         }
@@ -305,7 +302,7 @@ export default function Show(props: ShowProps) {
             };
 
             if (!payload?.tag) {
-                throw new Error('The tag was attached, but the server sent no tag back.');
+                throw new Error(t('show.tag.attachedWithoutTag'));
             }
 
             setAttachedTags((list) => addTag(list, payload.tag as TagItem));
@@ -337,7 +334,7 @@ export default function Show(props: ShowProps) {
         const color = newTagColor();
 
         if (!name) {
-            setTagError('Enter a tag name.');
+            setTagError(t('show.tag.nameRequired'));
             return;
         }
 
@@ -354,7 +351,7 @@ export default function Show(props: ShowProps) {
             };
 
             if (!payload?.tag) {
-                throw new Error('The tag was created, but the server sent no tag back.');
+                throw new Error(t('show.tag.createdWithoutTag'));
             }
 
             const saved = payload.tag as TagItem;
@@ -617,7 +614,7 @@ export default function Show(props: ShowProps) {
 
             if (!next) {
                 autoplay = false;
-                setNavError('That range has no playable recording.');
+                setNavError(t('show.rangeUnplayable'));
                 return;
             }
 
@@ -664,7 +661,10 @@ export default function Show(props: ShowProps) {
 
         if (plan.kind === 'unrecorded') {
             setNavError(
-                `${plan.event.label} at ${formatMoment(plan.event.start_time)} has no recording in the window.`,
+                t('show.unrecorded', {
+                    label: plan.event.label,
+                    moment: formatMoment(plan.event.start_time),
+                }),
             );
             return;
         }
@@ -1047,16 +1047,16 @@ export default function Show(props: ShowProps) {
                         href="/events"
                         class="rounded-control border border-line-strong bg-surface-raised px-3 py-1.5 text-sm text-fg hover:bg-surface-overlay"
                     >
-                        ← Events
+                        {t('show.backToEvents')}
                     </Link>
 
                     <h1 class="text-2xl font-semibold tracking-tight text-fg">{shown().label}</h1>
                     <Badge tone="neutral">{props.event.camera}</Badge>
                     <When when={shown().end_time === null}>
-                        <Badge tone="warning">in progress</Badge>
+                        <Badge tone="warning">{t('show.inProgress')}</Badge>
                     </When>
                     <When when={props.event.false_positive}>
-                        <Badge tone="danger">false positive</Badge>
+                        <Badge tone="danger">{t('show.falsePositive')}</Badge>
                     </When>
                     <span class="text-sm text-fg-muted">
                         {formatMoment(shown().start_time)} · {formatMoment(shown().end_time)}
@@ -1065,7 +1065,7 @@ export default function Show(props: ShowProps) {
                     <When when={position()}>
                         {(at) => (
                             <span class="text-xs text-fg-subtle">
-                                event {at().index} / {at().total} in range
+                                {t('show.position', { index: at().index, total: at().total })}
                             </span>
                         )}
                     </When>
@@ -1101,11 +1101,14 @@ export default function Show(props: ShowProps) {
                                                 <div class="space-y-3">
                                                     <Poster
                                                         src={posterUrl()}
-                                                        alt={`${props.event.camera} ${props.event.label} snapshot`}
+                                                        alt={t('show.snapshotAlt', {
+                                                            camera: props.event.camera,
+                                                            label: props.event.label,
+                                                        })}
                                                     />
                                                     <EmptyState
-                                                        title="No recording for this event"
-                                                        description="The event exists, but no recording overlaps it, so there is nothing to play. The snapshot above is the detected frame."
+                                                        title={t('show.noRecording.title')}
+                                                        description={t('show.noRecording.description')}
                                                     />
                                                 </div>
                                             }
@@ -1140,10 +1143,10 @@ export default function Show(props: ShowProps) {
                                                     <div
                                                         class="flex flex-wrap items-center gap-1.5 rounded-panel border border-line bg-surface px-3 py-2"
                                                         role="group"
-                                                        aria-label="Playback mode"
+                                                        aria-label={t('show.playbackMode')}
                                                     >
                                                         <span class="mr-1 text-2xs tracking-[0.14em] text-fg-subtle uppercase">
-                                                            Mode
+                                                            {t('show.mode')}
                                                         </span>
                                                         <For each={PLAYBACK_MODES}>
                                                             {(value) => (
@@ -1157,15 +1160,15 @@ export default function Show(props: ShowProps) {
                                                                     aria-pressed={
                                                                         mode() === value ? 'true' : 'false'
                                                                     }
-                                                                    title={MODE_INFO[value].description}
+                                                                    title={t(MODE_INFO[value].description)}
                                                                     onClick={() => changeMode(value)}
                                                                 >
-                                                                    {MODE_INFO[value].label}
+                                                                    {t(MODE_INFO[value].label)}
                                                                 </Button>
                                                             )}
                                                         </For>
                                                         <span class="ml-auto text-2xs text-fg-subtle">
-                                                            {MODE_INFO[mode()].description}
+                                                            {t(MODE_INFO[mode()].description)}
                                                         </span>
                                                     </div>
 
@@ -1186,7 +1189,7 @@ export default function Show(props: ShowProps) {
                                                             }
                                                             onClick={() => void go(-1)}
                                                         >
-                                                            ◀ Prev event
+                                                            {t('show.prevEvent')}
                                                         </Button>
                                                         <Button
                                                             variant="secondary"
@@ -1196,19 +1199,22 @@ export default function Show(props: ShowProps) {
                                                             }
                                                             onClick={() => void go(1)}
                                                         >
-                                                            Next event ▶
+                                                            {t('show.nextEvent')}
                                                         </Button>
 
                                                         <When when={switching()}>
                                                             <span class="text-xs text-fg-subtle" role="status">
-                                                                loading the next range…
+                                                                {t('show.loadingRange')}
                                                             </span>
                                                         </When>
 
                                                         <When when={rangePosition()}>
                                                             {(at) => (
                                                                 <span class="ml-auto text-2xs text-fg-subtle">
-                                                                    range {at().index} of {at().total}
+                                                                    {t('show.rangePosition', {
+                                                                        index: at().index,
+                                                                        total: at().total,
+                                                                    })}
                                                                     <When
                                                                         when={
                                                                             data().ranges[loaded().rangeIndex]
@@ -1241,15 +1247,11 @@ export default function Show(props: ShowProps) {
                                                     </When>
 
                                                     <p class="text-2xs text-fg-subtle">
-                                                        The buttons above move inside the loaded range; the
-                                                        header links open a neighbouring event's own page,
-                                                        and `[` / `]` step between events.
+                                                        {t('show.buttonsHint')}
                                                     </p>
 
                                                     <p class="text-2xs text-fg-subtle">
-                                                        Space play/pause · ←/→ 5 s · Shift+←/→ 30 s ·
-                                                        `,`/`.` frame step · F fullscreen · M mute ·
-                                                        1/2/3/4 = 1×/1.5×/2×/4×.
+                                                        {t('show.shortcutsHint')}
                                                     </p>
 
                                                     <p class="font-mono text-2xs break-all text-fg-subtle">
@@ -1267,22 +1269,25 @@ export default function Show(props: ShowProps) {
                                     when={props.event.end_time === null}
                                     fallback={
                                         <ErrorState
-                                            title="No player for this event"
+                                            title={t('show.playerMissing.title')}
                                             message={message(failure())}
                                             details={props.playbackError ?? undefined}
                                             onRetry={() => void refetch()}
-                                            retryLabel="Try again"
+                                            retryLabel={t('common.retry')}
                                         />
                                     }
                                 >
                                     <div class="space-y-3">
                                         <Poster
                                             src={posterUrl()}
-                                            alt={`${props.event.camera} ${props.event.label} snapshot`}
+                                            alt={t('show.snapshotAlt', {
+                                                camera: props.event.camera,
+                                                label: props.event.label,
+                                            })}
                                         />
                                         <EmptyState
-                                            title="Still recording"
-                                            description="This event has not ended yet, so it has no review playback. The snapshot above is its latest detected frame; reload once it ends."
+                                            title={t('show.stillRecording.title')}
+                                            description={t('show.stillRecording.description')}
                                         />
                                     </div>
                                 </When>
@@ -1293,43 +1298,42 @@ export default function Show(props: ShowProps) {
                     <aside class="space-y-4">
                         <When when={playingElsewhere()}>
                             <div class="flex flex-wrap items-center gap-2 rounded-panel border border-warning/40 bg-warning/8 px-3 py-2">
-                                <Badge tone="warning">playing ahead</Badge>
+                                <Badge tone="warning">{t('show.playingAhead.title')}</Badge>
                                 <p class="text-xs text-fg-muted">
-                                    You stepped past the event this page was opened for, so the
-                                    metadata below describes that one.
+                                    {t('show.playingAhead.detail')}
                                 </p>
                                 <Link
                                     href={eventUrl(currentId())}
                                     replace
                                     class="ml-auto rounded-control border border-line-strong px-2 py-1 text-2xs text-fg hover:bg-surface-overlay"
                                 >
-                                    Open this event
+                                    {t('show.playingAhead.open')}
                                 </Link>
                             </div>
                         </When>
 
                         <section class="rounded-panel border border-line bg-surface p-4">
                             <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
-                                Metadata
+                                {t('show.metadata')}
                             </h2>
                             <EventMeta event={props.event} />
                         </section>
 
                         <section class="space-y-2 rounded-panel border border-line bg-surface p-4">
                             <h2 class="text-2xs tracking-[0.18em] text-fg-subtle uppercase">
-                                Actions
+                                {t('show.actions')}
                             </h2>
 
                             <div class="flex flex-wrap gap-2">
                                 <Link href={timelineUrl(props.event.camera, props.event.start_time, props.event.id)} class={ACTION}>
-                                    Open in timeline
+                                    {t('show.openInTimeline')}
                                 </Link>
 
                                 <When
                                     when={props.event.has_clip ? props.playback?.clipUrl : null}
                                     fallback={
                                         <span class="text-xs text-fg-subtle">
-                                            No clip link for this event.
+                                            {t('show.noClipLink')}
                                         </span>
                                     }
                                 >
@@ -1340,10 +1344,10 @@ export default function Show(props: ShowProps) {
                                                 props.event.camera,
                                                 props.event.start_time,
                                             )}
-                                            title="Chunked MP4 remux for keeping a copy — not a seeking source"
+                                            title={t('show.downloadClip.title')}
                                             class={ACTION}
                                         >
-                                            Download clip
+                                            {t('show.downloadClip')}
                                         </a>
                                     )}
                                 </When>
@@ -1351,59 +1355,53 @@ export default function Show(props: ShowProps) {
                                 <a
                                     href={`/api/events/${encodeURIComponent(props.event.id)}/export`}
                                     download=""
-                                    title="Download this event's metadata, notes and tags as JSON"
+                                    title={t('show.exportJson.title')}
                                     class={ACTION}
                                 >
-                                    Export JSON
+                                    {t('show.exportJson')}
                                 </a>
 
                                 <Button variant="secondary" size="sm" onClick={() => void copyLink()}>
-                                    Copy link at position
+                                    {t('show.copyLink')}
                                 </Button>
 
                                 <Button
                                     variant="secondary"
                                     size="sm"
                                     disabled
-                                    title="Favourites are added in PBI 025"
+                                    title={t('show.favourite.title')}
                                 >
-                                    ☆ Favourite (soon)
+                                    {t('show.favourite')}
                                 </Button>
                             </div>
 
                             <p class="text-2xs text-fg-subtle">
                                 <When when={copyState() === 'copied'}>
-                                    Link copied — it opens this event at the current playhead.
+                                    {t('show.copied')}
                                 </When>
                                 <When when={copyState() === 'failed'}>
-                                    The clipboard is not available here — copy the address bar instead.
+                                    {t('show.copyFailed')}
                                 </When>
                             </p>
 
                             <p class="text-2xs text-fg-subtle">
-                                Download clip is a chunked MP4 remux (no `Content-Length`): the NVR
-                                builds it with ffmpeg on demand, so it is made for saving a copy,
-                                not for playback or seeking. Seeking belongs to the HLS player
-                                above. Your browser may still show the file once it has downloaded.
+                                {t('show.downloadClip.detail')}
                             </p>
 
                             <p class="text-2xs text-fg-subtle">
-                                Export JSON holds the event's metadata, notes and tags only: no
-                                login token, no Frigate URL, no NVR host. The share link is this
-                                app's page at the current position; it reveals no credentials but
-                                still needs an app session to open.
+                                {t('show.exportJson.detail')}
                             </p>
                         </section>
 
                         <section class="rounded-panel border border-line bg-surface p-4">
                             <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
-                                Tags
+                                {t('show.tags.title')}
                             </h2>
 
                             <When
                                 when={attachedTags().length > 0}
                                 fallback={
-                                    <p class="text-xs text-fg-subtle">No tags on this event yet.</p>
+                                    <p class="text-xs text-fg-subtle">{t('show.tags.empty')}</p>
                                 }
                             >
                                 <ul class="flex flex-wrap gap-1.5">
@@ -1425,8 +1423,8 @@ export default function Show(props: ShowProps) {
                                                 </Badge>
                                                 <button
                                                     type="button"
-                                                    title={`Remove tag ${tag.name}`}
-                                                    aria-label={`Remove tag ${tag.name}`}
+                                                    title={t('show.tags.remove', { name: tag.name })}
+                                                    aria-label={t('show.tags.remove', { name: tag.name })}
                                                     class="h-5 w-5 rounded-pill text-2xs text-fg-subtle hover:bg-surface-overlay hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                                     onClick={() => void detachTag(tag)}
                                                 >
@@ -1440,7 +1438,7 @@ export default function Show(props: ShowProps) {
 
                             <div class="mt-3 flex items-end gap-2">
                                 <label for="event-tag" class="block min-w-0 flex-1 text-2xs font-medium text-fg-muted">
-                                    Add an existing tag
+                                    {t('show.tags.addExisting')}
                                     <Select
                                         id="event-tag"
                                         class="mt-1"
@@ -1449,7 +1447,9 @@ export default function Show(props: ShowProps) {
                                         onChange={(event) => setTagChoice(event.currentTarget.value)}
                                     >
                                         <option value="">
-                                            {freeTags().length === 0 ? 'All tags are attached' : 'Choose a tag…'}
+                                            {freeTags().length === 0
+                                                ? t('show.tags.allAttached')
+                                                : t('show.tags.choose')}
                                         </option>
                                         <For each={freeTags()}>
                                             {(tag) => <option value={tag.id}>{tag.name}</option>}
@@ -1462,24 +1462,24 @@ export default function Show(props: ShowProps) {
                                     disabled={!tagChoice() || tagSaving()}
                                     onClick={attachSelected}
                                 >
-                                    Attach
+                                    {t('show.tags.attach')}
                                 </Button>
                             </div>
 
                             <form class="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => void createTag(event)}>
                                 <label for="event-new-tag" class="block min-w-0 flex-1 text-2xs font-medium text-fg-muted">
-                                    New tag
+                                    {t('show.tags.new')}
                                     <Input
                                         id="event-new-tag"
                                         class="mt-1"
                                         maxLength={64}
-                                        placeholder="delivery, checked…"
+                                        placeholder={t('show.tags.newHint')}
                                         value={newTagName()}
                                         onInput={(event) => setNewTagName(event.currentTarget.value)}
                                     />
                                 </label>
                                 <label for="event-tag-color" class="text-2xs font-medium text-fg-muted">
-                                    Colour
+                                    {t('show.tags.colour')}
                                     <input
                                         id="event-tag-color"
                                         type="color"
@@ -1489,7 +1489,7 @@ export default function Show(props: ShowProps) {
                                     />
                                 </label>
                                 <Button type="submit" size="sm" disabled={tagSaving()}>
-                                    Create &amp; add
+                                    {t('show.tags.create')}
                                 </Button>
                             </form>
 
@@ -1502,21 +1502,20 @@ export default function Show(props: ShowProps) {
                             </When>
 
                             <p class="mt-2 text-2xs text-fg-subtle">
-                                Tags are shared by every event on this server; attaching an existing
-                                name reuses its colour. Changing a tag is a detach plus an attach.
+                                {t('show.tags.detail')}
                             </p>
                         </section>
 
                         <section class="rounded-panel border border-line bg-surface p-4">
                             <h2 class="mb-3 text-2xs tracking-[0.18em] text-fg-subtle uppercase">
-                                Notes
+                                {t('show.notes.title')}
                             </h2>
 
                             <When
                                 when={notes().length > 0}
                                 fallback={
                                     <p class="text-xs text-fg-subtle">
-                                        No notes yet — the first one is yours.
+                                        {t('show.notes.empty')}
                                     </p>
                                 }
                             >
@@ -1530,7 +1529,7 @@ export default function Show(props: ShowProps) {
                                                 <div class="mt-1 flex items-center gap-2">
                                                     <p class="text-2xs text-fg-subtle">
                                                         {formatMoment(note.createdAt)}
-                                                        {note.pending ? ' · saving…' : ''}
+                                                        {note.pending ? ` · ${t('show.notes.saving')}` : ''}
                                                     </p>
                                                     <When when={note.mine && !note.pending}>
                                                         <button
@@ -1538,7 +1537,7 @@ export default function Show(props: ShowProps) {
                                                             class="ml-auto text-2xs font-medium text-danger hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                                             onClick={() => void deleteNote(note)}
                                                         >
-                                                            Delete
+                                                            {t('show.notes.delete')}
                                                         </button>
                                                     </When>
                                                 </div>
@@ -1550,20 +1549,20 @@ export default function Show(props: ShowProps) {
 
                             <form class="mt-3 space-y-2" onSubmit={(event) => void addNote(event)}>
                                 <label for="event-note" class="block text-2xs font-medium text-fg-muted">
-                                    Add a note
+                                    {t('show.notes.add')}
                                 </label>
                                 <textarea
                                     id="event-note"
                                     rows={3}
                                     maxLength={4000}
-                                    placeholder="What did you see?"
+                                    placeholder={t('show.notes.hint')}
                                     class="block w-full resize-y rounded-control border border-line bg-surface-raised px-3 py-2 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                                     value={noteDraft()}
                                     onInput={(event) => setNoteDraft(event.currentTarget.value)}
                                 />
                                 <div class="flex items-center gap-2">
                                     <Button type="submit" size="sm" disabled={noteSaving()}>
-                                        Save note
+                                        {t('show.notes.save')}
                                     </Button>
                                     <span class="ml-auto text-2xs text-fg-subtle">
                                         {noteDraft().length}/4000
@@ -1580,14 +1579,12 @@ export default function Show(props: ShowProps) {
                             </When>
 
                             <p class="mt-2 text-2xs text-fg-subtle">
-                                Notes stay in this app and are never sent to Frigate. Only the author
-                                can delete one; there is no admin role yet.
+                                {t('show.notes.detail')}
                             </p>
                         </section>
 
                         <p class="text-2xs text-fg-subtle">
-                            `t` opens the timeline, `c` copies the share link at the playhead, `[` and
-                            `]` step between events.
+                            {t('show.pageKeys')}
                         </p>
                     </aside>
                 </div>
@@ -1598,7 +1595,7 @@ export default function Show(props: ShowProps) {
 
 /** A neighbouring event's page, with a real href so the link can be copied or opened cold. */
 function NeighborLink(props: { direction: 'prev' | 'next'; neighbor: ReviewMarker | null }) {
-    const side = () => (props.direction === 'prev' ? 'older' : 'newer');
+    const side = () => (props.direction === 'prev' ? t('show.neighbor.previous') : t('show.neighbor.next'));
 
     return (
         <When
@@ -1608,7 +1605,7 @@ function NeighborLink(props: { direction: 'prev' | 'next'; neighbor: ReviewMarke
                     class="rounded-control border border-line px-3 py-1.5 text-xs text-fg-subtle"
                     aria-disabled="true"
                 >
-                    {props.direction === 'prev' ? '←' : '→'} no {side()} event
+                    {side()}
                 </span>
             }
         >
@@ -1616,7 +1613,10 @@ function NeighborLink(props: { direction: 'prev' | 'next'; neighbor: ReviewMarke
                 <Link
                     href={eventUrl(neighbor().id)}
                     replace
-                    title={`Open ${neighbor().label} at ${formatMoment(neighbor().start_time)}`}
+                    title={t('show.neighbor.open', {
+                        label: neighbor().label,
+                        moment: formatMoment(neighbor().start_time),
+                    })}
                     class="rounded-control border border-line-strong bg-surface-raised px-3 py-1.5 text-xs text-fg hover:bg-surface-overlay"
                 >
                     {props.direction === 'prev' ? '←' : '→'} {neighbor().label} ·{' '}
@@ -1637,7 +1637,7 @@ function Poster(props: { src: string | undefined; alt: string }) {
                 when={props.src && !failed()}
                 fallback={
                     <div class="grid aspect-video w-full place-items-center bg-surface text-xs text-fg-subtle">
-                        No snapshot for this event.
+                        {t('show.noSnapshot')}
                     </div>
                 }
             >

@@ -18,6 +18,7 @@ import { cx } from '../../lib/classes';
 import type { EventCardData } from '../../lib/events';
 import { isLiveEvent } from '../../lib/events-store';
 import { hasPriority, liveThumbnailUrl } from '../../lib/thumbnails';
+import { formatMoment, formatNumber, t } from '../../i18n';
 
 import { GRID_GAP, rowCountFor, rowHeightFor, rowRangeFor, columnsForWidth } from './grid';
 
@@ -36,20 +37,20 @@ const CARD =
     'transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent ' +
     'focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
 
-const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
 function formatTime(epoch: number): string {
-    return time.format(new Date(epoch * 1000));
+    return formatMoment(epoch);
 }
 
 function formatDuration(start: number, end: number | null): string {
     if (end === null) {
-        return 'in progress';
+        return t('time.inProgress');
     }
 
     const seconds = Math.max(1, Math.round(end - start));
 
-    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    return seconds < 60
+        ? `${formatNumber(seconds)}s`
+        : `${formatNumber(Math.floor(seconds / 60))}m ${formatNumber(seconds % 60)}s`;
 }
 
 /**
@@ -224,7 +225,7 @@ export default function EventGrid(props: EventGridProps) {
             ref={container}
             tabIndex={-1}
             role="region"
-            aria-label="Event results"
+            aria-label={t('events.results')}
             aria-describedby={props.describedBy}
             class="relative outline-none"
             style={{ height: `${virtualizer.getTotalSize()}px` }}
@@ -325,7 +326,7 @@ function LiveThumbnail(props: { eventId: string; index: number; tick: number }) 
                 when={visible()}
                 fallback={
                     <div class={LIVE_PLACEHOLDER} aria-hidden="true">
-                        no thumbnail
+                        {t('events.card.noThumbnail')}
                     </div>
                 }
             >
@@ -361,7 +362,10 @@ function EventCard(props: EventCardProps) {
     });
 
     const live = () => isLiveEvent(props.event);
-    const score = () => (props.event.top_score === null ? null : props.event.top_score.toFixed(2));
+    const score = () =>
+        props.event.top_score === null
+            ? null
+            : formatNumber(props.event.top_score, { minimum: 2, maximum: 2 });
 
     return (
         <Link
@@ -397,7 +401,7 @@ function EventCard(props: EventCardProps) {
                 <div class="flex items-center justify-between gap-2">
                     <LabelBadge label={props.event.label} class="truncate" />
                     <Show when={live()}>
-                        <Badge tone="warning">LIVE</Badge>
+                        <Badge tone="warning">{t('events.card.live')}</Badge>
                     </Show>
                 </div>
                 <p class="truncate text-xs text-fg-muted">
@@ -405,8 +409,8 @@ function EventCard(props: EventCardProps) {
                 </p>
                 <p class={cx('truncate text-2xs text-fg-muted')}>
                     {formatDuration(props.event.start_time, props.event.end_time)}
-                    <Show when={score() !== null}> {` · score ${score()}`}</Show>
-                    <Show when={props.event.has_clip}> {' · clip'}</Show>
+                    <Show when={score() !== null}> {` · ${t('events.card.score', { score: score() ?? '' })}`}</Show>
+                    <Show when={props.event.has_clip}> {` · ${t('events.card.clip')}`}</Show>
                 </p>
             </div>
         </Link>

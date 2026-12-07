@@ -7,6 +7,10 @@
  * cannot drift apart.
  */
 
+import { t } from '../i18n';
+
+import { apiErrorMessage } from './api-errors';
+
 export const DEFAULT_LIMIT = 50;
 
 export type Sort = 'date_asc' | 'date_desc' | 'score_asc' | 'score_desc';
@@ -237,18 +241,6 @@ export function filtersKey(filters: EventFilters): string {
     return JSON.stringify(normalized);
 }
 
-function errorMessage(body: unknown, status: number): string {
-    if (body && typeof body === 'object' && 'error' in body) {
-        const error = (body as { error?: { message?: unknown } }).error;
-
-        if (error && typeof error.message === 'string') {
-            return error.message;
-        }
-    }
-
-    return `The events request failed with status ${status}.`;
-}
-
 /** Fetch one JSON page of the feed. The caller owns the AbortController so a filter change cancels
  * the request that is already in flight. */
 export async function fetchEventPage(
@@ -265,11 +257,11 @@ export async function fetchEventPage(
     const body: unknown = await response.json().catch(() => null);
 
     if (!response.ok) {
-        throw new Error(errorMessage(body, response.status));
+        throw new Error(apiErrorMessage(body, response.status));
     }
 
     if (!body || typeof body !== 'object' || !Array.isArray((body as EventPage).items)) {
-        throw new Error('The events request returned an unexpected body.');
+        throw new Error(t('errors.unexpectedBody'));
     }
 
     const page = body as EventPage;

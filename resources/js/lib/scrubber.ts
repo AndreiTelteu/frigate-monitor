@@ -13,6 +13,7 @@
 
 import { LruCache } from './lru';
 import type { TimelineClip } from './vod';
+import { formatClock as intlClock, formatNumber, t } from '../i18n';
 
 const PROXY_PREFIX = '/frigate';
 
@@ -121,13 +122,13 @@ export function nearestMarker(
     return best;
 }
 
-const MINUS = '\u2212';
-
-/** `−12 s` / `+37 s`, the two sides of a scrub position. */
-export function formatSigned(seconds: number): string {
+/** `−12 s` / `+37 s`, the two sides of a scrub position. */export function formatSigned(seconds: number): string {
     const value = Math.round(seconds);
+    const magnitude = formatNumber(Math.abs(value), { maximum: 0 });
 
-    return value < 0 ? `${MINUS}${Math.abs(value)} s` : `+${value} s`;
+    return value < 0
+        ? t('time.offsetNegative', { value: magnitude })
+        : t('time.offsetPositive', { value: magnitude });
 }
 
 /**
@@ -188,16 +189,9 @@ export function boundaryLabel(t: number, markers: readonly ScrubMarker[]): strin
     return parts.length === 0 ? null : parts.join(' / ');
 }
 
-const clockFormat = new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-});
-
 /** `HH:MM:SS` in the browser's timezone, from epoch seconds. */
 export function formatClock(epoch: number): string {
-    return Number.isFinite(epoch) ? clockFormat.format(new Date(epoch * 1000)) : '--:--:--';
+    return Number.isFinite(epoch) ? intlClock(epoch) : '--:--:--';
 }
 
 /** A loaded frame, ready for an `<img src>`. */

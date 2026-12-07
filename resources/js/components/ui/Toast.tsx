@@ -1,6 +1,7 @@
 import { Show, splitProps, type JSX } from 'solid-js';
 
 import { cx } from '../../lib/classes';
+import { t } from '../../i18n';
 
 export type ToastTone = 'info' | 'success' | 'danger';
 
@@ -52,7 +53,7 @@ export default function Toast(props: ToastProps) {
             <Show when={local.onDismiss}>
                 <button
                     type="button"
-                    aria-label="Dismiss notification"
+                    aria-label={t('common.dismiss')}
                     class="-mt-1 -mr-1 grid size-7 shrink-0 place-items-center rounded-control text-fg-subtle transition-colors hover:bg-white/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     onClick={() => local.onDismiss?.()}
                 >
