@@ -45,6 +45,27 @@ pub fn configure() -> ApplicationBuilder {
                 }
             }
 
+            // The same story one layer down: behind a tunnel that terminates TLS, the request
+            // reaches us over HTTP while the browser spoke HTTPS. Trusting the proxy is what makes
+            // the app read `X-Forwarded-Proto` (so generated redirects stay on https) and
+            // `X-Forwarded-For` (so the login limiter sees the client, not nginx).
+            //
+            // `TRUSTED_PROXIES` is a comma-separated list of networks, or `*` to trust whatever
+            // calls us — which is right when this app is reachable only through the tunnel. Leave
+            // it empty and nothing is trusted, which is the correct default for a direct exposure.
+            if let Ok(proxies) = std::env::var("TRUSTED_PROXIES") {
+                let proxies: Vec<String> = proxies
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|proxy| !proxy.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+
+                if !proxies.is_empty() {
+                    middleware.trust_proxies(proxies);
+                }
+            }
+
             // nginx forwards the JWT byte for byte to Frigate, so this one cookie stays plaintext;
             // every other cookie remains encrypted.
             middleware.replace(laravel::cookie::EncryptCookies::except(["frigate_token"]));

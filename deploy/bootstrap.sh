@@ -52,6 +52,8 @@ APP_URL=http://${APP_URL_HOST:-localhost}:${HTTP_PORT}
 # Hosturi suplimentare acceptate in productie, separate prin virgula. Lista le inlocuieste
 # pe cele implicite, deci include si hostul din APP_URL: nvr,nvr.lan,monitor.exemplu.ro
 TRUSTED_HOSTS=${TRUSTED_HOSTS:-}
+# Proxy-uri de incredere (CIDR sau `*`). Gol = nimic nu e de incredere.
+TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
 SERVER_HOST=0.0.0.0
 SERVER_PORT=8080
 LOG_CHANNEL=stderr
