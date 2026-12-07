@@ -1,0 +1,10 @@
+{
+  "id": "003",
+  "criteriaSatisfied": true,
+  "result": "docker-compose.yml defines postgres:16-alpine (user/db frigate_monitor, named volume pgdata, pg_isready healthcheck 5s/5s/10, published on loopback 127.0.0.1:5432) and redis:7-alpine (--maxmemory 256mb --maxmemory-policy allkeys-lru, expose-only 6379, volume redisdata). .env.example documents DATABASE_URL vs DB_URL/DB_PASSWORD plus a one-time APP_KEY. deploy/README.md documents start/stop, the destructive down -v, the Redis degradation contract and the no-Docker fallback. Migrations ran successfully on a freshly created empty database (3 migrations, 9 tables) and Redis answers PONG.",
+  "limitations": "The Docker daemon does not run on this machine, so docker compose up/ps, real container healthchecks and down -v volume deletion are documented but unexecuted; compose validation is static (docker compose config). The services actually exercised are native: portable PostgreSQL 16.16 on 127.0.0.1:5432 and Redis 7.0.15 in WSL. Postgres is published on loopback, which collides with the portable instance on the same host, so compose and the fallback cannot run at the same time.",
+  "checks": [
+    ["docker", "compose", "config", "--quiet"],
+    ["wsl", "-e", "redis-cli", "ping"]
+  ]
+}

@@ -1,0 +1,50 @@
+# Faza 1 — infrastructura locală minimă (PBI 003).
+#
+# Aici stau DOAR serviciile de date. Serviciile `app` (binarul Rust) și `nginx`
+# (TLS + media/live + SSE) aparțin PBI-urilor de deployment — vezi IMPLEMENTATION_PLAN §11.
+# Până atunci aplicația rulează pe host (`cargo run` / `laravel serve`) și se conectează
+# la aceste servicii prin 127.0.0.1.
+name: frigate-monitor
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: frigate_monitor
+      POSTGRES_USER: frigate_monitor
+      # Compose citește .env din rădăcina proiectului; CHANGE_ME e doar fallback
+      # ca `docker compose config` să nu ceară un secret pe un checkout curat.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-CHANGE_ME}
+    # Doar pe loopback: hostul (aplicația Rust, psql) are acces, LAN-ul nu.
+    # Dacă pe 5432 rulează deja un Postgres local, oprește-l sau schimbă maparea.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U frigate_monitor -d frigate_monitor"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # Cache/locks/rate limit: efemere, cu evacuare LRU când atinge 256 MB.
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    # Fără port publicat pe host: Redis e vizibil doar în rețeaua compose.
+    expose: ["6379"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  # Singura stare de business (evenimente, note, tag-uri, setări). `down -v` o șterge.
+  pgdata:
+  # Cache-ul se poate reconstrui oricând; volumul doar evită cold start după restart.
+  redisdata:
