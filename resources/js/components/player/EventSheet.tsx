@@ -1,7 +1,13 @@
 import { Link } from 'inertia-adapter-solid';
 import { Show, createEffect, createResource, createSignal, createUniqueId, on } from 'solid-js';
 
-import { eventSeek, fetchReview, markerById, type ReviewResponse } from '../../pages/Events/detail';
+import {
+    eventSeek,
+    forgetReview,
+    markerById,
+    reviewFor,
+    type ReviewResponse,
+} from '../../pages/Events/detail';
 import { formatFriendlyMoment, t } from '../../i18n';
 import { labelName } from '../../lib/labels';
 import ErrorState from '../ui/ErrorState';
@@ -28,7 +34,13 @@ export default function EventSheet(props: { eventId: string | null; onClose: () 
 
     const [review, { refetch }] = createResource(
         () => props.eventId,
-        (id): Promise<ReviewResponse> => fetchReview(id),
+        (id, info): Promise<ReviewResponse> => {
+            if (info.refetching) {
+                forgetReview(id);
+            }
+
+            return reviewFor(id);
+        },
     );
 
     createEffect(() => {

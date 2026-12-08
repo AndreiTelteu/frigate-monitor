@@ -224,7 +224,7 @@ Checklist în browser (`https://frigate-monitor.lan:8443`):
 
 1. `/login` se încarcă, fără warning de mixed content; login cu contul din §3.6.
 2. Lista de evenimente se încarcă (sau empty state onest dacă sync-ul încă rulează).
-3. Un clip pornește din `/frigate/vod/...` (Network: `master.m3u8` + un segment `200`).
+3. Un clip pornește din `/frigate/vod/...` (Network: un playlist `.m3u8` + un segment `200`; de obicei `index-v1.m3u8`, pentru că serverul dă direct media playlist-ul pe care l-a citit, dar un build cu `recordings/coverage` poate servi `master.m3u8`).
 4. Live MSE pornește (WebSocket `101`).
 5. `http://...:8088` redirecționează la `https://...:8443`.
 

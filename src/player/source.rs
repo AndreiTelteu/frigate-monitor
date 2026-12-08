@@ -59,7 +59,7 @@ pub struct EventRef<'a> {
 pub async fn timeline(client: &FrigateClient, camera: &str, from: f64, to: f64) -> Result<Timeline, Error> {
     let key = cache_key(camera, from, to);
 
-    cached(&key, || derive(client, camera, from, to)).await
+    cached("player_timeline", &key, || derive(client, camera, from, to)).await
 }
 
 /// `GET /api/events/:id/playback`.
@@ -96,7 +96,10 @@ pub async fn playback_range(
         )));
     }
 
-    let derived = match derive_windows(client, camera, from, to).await {
+    // The review page and its prefetch ask for the same merged range within a second of each other;
+    // the cache makes the second one skip the recordings call and both playlist fetches.
+    let key = windows_cache_key(camera, from, to);
+    let derived = match cached("player_windows", &key, || derive_windows(client, camera, from, to)).await {
         Ok(windows) => windows,
         Err(Error::NotFound) => Vec::new(),
         Err(error) => return Err(error),
@@ -109,7 +112,7 @@ pub async fn playback_range(
         Some(window) => (window.hls_url, window.timelines, window.stream, window.source),
         None => {
             let path = playlist::event_path(event.id)?;
-            let durations = fetch_durations(client, &path).await?;
+            let (durations, media_path) = fetch_durations(client, &path).await?;
             let clips = timeline::event_clips(start, end, &durations);
 
             if clips.is_empty() {
@@ -120,7 +123,7 @@ pub async fn playback_range(
             timelines.insert("auto".to_owned(), clips);
 
             (
-                playlist::event_hls_url(event.id)?,
+                playlist::proxy(&media_path),
                 timelines,
                 "auto".to_owned(),
                 Source::Playlist,
@@ -143,14 +146,24 @@ pub async fn playback_range(
 
 /// A stable cache key on the camera and the millisecond range.
 pub fn cache_key(camera: &str, from: f64, to: f64) -> String {
+    range_key("timeline", camera, from, to)
+}
+
+/// The manifest windows of one range, cached apart from the timeline: they are a different type.
+fn windows_cache_key(camera: &str, from: f64, to: f64) -> String {
+    range_key("windows", camera, from, to)
+}
+
+fn range_key(kind: &str, camera: &str, from: f64, to: f64) -> String {
     format!(
-        "player:timeline:{camera}:{}:{}",
+        "player:{kind}:{camera}:{}:{}",
         (from * 1000.0).round() as i64,
         (to * 1000.0).round() as i64
     )
 }
 
-async fn cached<T, F, Fut>(key: &str, compute: F) -> Result<T, Error>
+/// `cache` is the metric label, so the timeline and the manifest windows keep separate hit rates.
+async fn cached<T, F, Fut>(cache: &str, key: &str, compute: F) -> Result<T, Error>
 where
     T: Serialize + DeserializeOwned,
     F: FnOnce() -> Fut,
@@ -160,19 +173,19 @@ where
 
     match tokio::time::timeout(CACHE_OPERATION_TIMEOUT, cache::get::<T>(key)).await {
         Ok(Ok(Some(value))) => {
-            metrics::cache_lookup("player_timeline", "hit");
+            metrics::cache_lookup(cache, "hit");
 
             return Ok(value);
         }
-        Ok(Ok(None)) => metrics::cache_lookup("player_timeline", "miss"),
+        Ok(Ok(None)) => metrics::cache_lookup(cache, "miss"),
         Ok(Err(error)) => {
             cache_available = false;
-            metrics::cache_lookup("player_timeline", "error");
+            metrics::cache_lookup(cache, "error");
             tracing::debug!(%error, key, "the timeline cache is unavailable; computing");
         }
         Err(_) => {
             cache_available = false;
-            metrics::cache_lookup("player_timeline", "error");
+            metrics::cache_lookup(cache, "error");
             tracing::debug!(key, "the timeline cache timed out; computing");
         }
     }
@@ -262,13 +275,13 @@ async fn derive_windows(client: &FrigateClient, camera: &str, from: f64, to: f64
     for chunk in timeline::chunks(&segments, timeline::SAFE_CLIPS_PER_MANIFEST) {
         let start = chunk[0].start_time.max(from);
         let end = chunk[chunk.len() - 1].end_time.min(to);
-        let (durations, stream, path) = fetch_range_playlist(client, camera, start, end).await?;
+        let (durations, stream, media_path) = fetch_range_playlist(client, camera, start, end).await?;
         let clips = timeline::clips(chunk, &durations);
 
         windows.push(Window {
             start,
             end,
-            hls_url: playlist::proxy(&path),
+            hls_url: playlist::proxy(&media_path),
             source: Source::Segments,
             stream: stream.as_str().to_owned(),
             timelines: one_timeline(clips),
@@ -302,6 +315,10 @@ fn window_from_coverage(camera: &str, start: f64, end: f64, coverage: Coverage) 
 
 /// Fetches the manifest's duration list, preferring the pinned `main` route. A 404 there means this
 /// build does not serve pinned ranges (0.18.4), so the unpinned route is used from then on.
+///
+/// The path returned is the media playlist the durations came from, not the master that named it:
+/// the master of these builds lists exactly one variant, so handing the browser the media playlist
+/// saves it a request without taking away a choice.
 async fn fetch_range_playlist(
     client: &FrigateClient,
     camera: &str,
@@ -311,32 +328,33 @@ async fn fetch_range_playlist(
     let pinned = playlist::range_path(camera, from, to, Stream::Main);
 
     if let Some(master) = client.vod_playlist_pinned(&pinned).await? {
-        return Ok((
-            durations_from_master(client, &pinned, &master).await?,
-            Stream::Main,
-            pinned,
-        ));
+        let (durations, media_path) = durations_from_master(client, &pinned, &master).await?;
+
+        return Ok((durations, Stream::Main, media_path));
     }
 
     let path = playlist::range_path(camera, from, to, Stream::Auto);
-    let durations = fetch_durations(client, &path).await?;
+    let (durations, media_path) = fetch_durations(client, &path).await?;
 
-    Ok((durations, Stream::Auto, path))
+    Ok((durations, Stream::Auto, media_path))
 }
 
-async fn fetch_durations(client: &FrigateClient, path: &str) -> Result<Vec<f64>, Error> {
+/// The durations of the playlist at `path` and the path of the media playlist that holds them.
+async fn fetch_durations(client: &FrigateClient, path: &str) -> Result<(Vec<f64>, String), Error> {
     let master = client.vod_playlist(path).await?;
 
     durations_from_master(client, path, &master).await
 }
 
-async fn durations_from_master(client: &FrigateClient, path: &str, master: &str) -> Result<Vec<f64>, Error> {
-    let media = match playlist::parse_variant(master) {
-        Some(variant) => client.vod_playlist(&playlist::resolve_variant(path, &variant)).await?,
-        None => master.to_owned(),
+async fn durations_from_master(client: &FrigateClient, path: &str, master: &str) -> Result<(Vec<f64>, String), Error> {
+    let Some(variant) = playlist::parse_variant(master) else {
+        return Ok((playlist::parse_durations(master), path.to_owned()));
     };
 
-    Ok(playlist::parse_durations(&media))
+    let media_path = playlist::resolve_variant(path, &variant);
+    let media = client.vod_playlist(&media_path).await?;
+
+    Ok((playlist::parse_durations(&media), media_path))
 }
 
 fn one_timeline(clips: Vec<TimelineClip>) -> BTreeMap<String, Vec<TimelineClip>> {

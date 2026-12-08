@@ -42,7 +42,6 @@ import EmptyState from '../../components/ui/EmptyState';
 import ErrorState from '../../components/ui/ErrorState';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
-import Skeleton from '../../components/ui/Skeleton';
 import AppLayout from '../../layouts/AppLayout';
 import {
     addTag,
@@ -72,11 +71,12 @@ import {
     eventSeek,
     eventUrl,
     fetchRangeManifest,
-    fetchReview,
+    forgetReview,
     markerById,
     planNavigation,
     playingEventAt,
     replaceEventUrl,
+    reviewFor,
     seekOffset,
     timelineUrl,
     type NavPlan,
@@ -146,8 +146,9 @@ function message(error: unknown): string {
  * The review page: the event's metadata, the poster/player, and the two ways to move to another
  * event.
  *
- * The page opens with the server's own playback body, so a deep link paints the poster and starts
- * the player without a second request. From there it is the review surface of PBI 016: one HLS
+ * The visit itself never waits for the NVR: it paints the poster, and the playback body comes from
+ * the JSON endpoint (already in flight when the click came from a card, see `warmReview`). From
+ * there it is the review surface of PBI 016: one HLS
  * manifest per merged range, in-range moves are a `currentTime` write, and only a range change
  * rebuilds the Hls instance. The URL is replaced, not pushed, so Back leaves the review.
  */
@@ -171,22 +172,20 @@ export default function Show(props: ShowProps) {
     };
     let pendingShareAt = initialShareAt();
 
-    // The server's playback body is the first paint. A retry asks the JSON endpoint, which is the
-    // only way to tell "the NVR came back" apart from the payload the page was rendered with.
-    const [review, { refetch }] = createResource(
-        sourceId,
-        (id: string, info): ReviewResponse | Promise<ReviewResponse> => {
-            if (info.refetching || id !== props.event.id) {
-                return fetchReview(id);
-            }
+    // A retry must reach the NVR again, so it drops what the last ten seconds kept.
+    const [review, { refetch }] = createResource(sourceId, (id: string, info): Promise<ReviewResponse> => {
+        // A live event has no recording to derive; the page already explains that for any failure,
+        // so asking the server for a certain 422 would only delay the explanation.
+        if (id === props.event.id && props.event.end_time === null) {
+            return Promise.reject(new Error(t('show.stillRecording.title')));
+        }
 
-            if (props.playback) {
-                return props.playback;
-            }
+        if (info.refetching) {
+            forgetReview(id);
+        }
 
-            throw new Error(props.playbackError ?? t('show.playbackMissing'));
-        },
-    );
+        return reviewFor(id);
+    });
 
     const [selected, setSelected] = createSignal<string | null>(null);
     const currentId = () => selected() ?? sourceId();
@@ -1132,8 +1131,25 @@ export default function Show(props: ShowProps) {
                                 <When
                                     when={review()}
                                     fallback={
-                                        <div class="overflow-hidden rounded-panel border border-line bg-surface">
-                                            <Skeleton class="aspect-video w-full rounded-none" />
+                                        // The snapshot is already on screen while the manifest is derived.
+                                        <div class="relative" aria-busy="true">
+                                            <Poster
+                                                src={posterUrl()}
+                                                alt={t('show.snapshotAlt', {
+                                                    camera: props.event.camera,
+                                                    label: props.event.label,
+                                                })}
+                                            />
+                                            <div
+                                                class="pointer-events-none absolute inset-0 grid place-items-center bg-canvas/30"
+                                                role="status"
+                                            >
+                                                <span class="sr-only">{t('show.player.loading')}</span>
+                                                <span
+                                                    aria-hidden="true"
+                                                    class="size-8 animate-spin rounded-full border-2 border-line-strong border-t-accent"
+                                                />
+                                            </div>
                                         </div>
                                     }
                                 >
@@ -1330,7 +1346,6 @@ export default function Show(props: ShowProps) {
                                         <ErrorState
                                             title={t('show.playerMissing.title')}
                                             message={message(failure())}
-                                            details={props.playbackError ?? undefined}
                                             onRetry={() => void refetch()}
                                             retryLabel={t('common.retry')}
                                         />
@@ -1379,7 +1394,7 @@ export default function Show(props: ShowProps) {
                             </button>
 
                             <When
-                                when={props.event.has_clip ? props.playback?.clipUrl : null}
+                                when={props.event.has_clip ? props.clipUrl : null}
                                 fallback={
                                     <span class={cx(ACTION_BIG, 'pointer-events-none opacity-40')} aria-disabled="true">
                                         <Icon name="download" />

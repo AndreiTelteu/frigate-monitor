@@ -42,6 +42,11 @@ async fn the_detail_page_renders_from_the_local_row(app: Application) {
         .has("event")
         .equals("event.id", &id)
         .equals("event.camera", "curte")
+        // The page never waits for the NVR: it carries media paths, not the derived playback body.
+        .has("snapshotUrl")
+        .has("clipUrl")
+        .missing("playback")
+        .missing("playbackError")
         .has("neighbors")
         .has("notes")
         .has_count("notes", 0)

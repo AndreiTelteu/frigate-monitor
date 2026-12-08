@@ -274,7 +274,6 @@ export const en = {
     'show.stillRecording.description':
         'This event has not ended yet, so it has no review playback. The snapshot above is its latest detected frame; reload once it ends.',
     'show.playerMissing.title': 'No player for this event',
-    'show.playbackMissing': 'The playback payload is not available.',
     'show.playingAhead.title': 'playing ahead',
     'show.playingAhead.detail':
         'You stepped past the event this page was opened for, so the metadata below describes that one.',
@@ -932,7 +931,6 @@ export const ro: Record<MessageKey, Message> = {
     'show.stillRecording.description':
         'Evenimentul nu s-a terminat, deci nu are redare de revizuire. Instantaneul de mai sus este cel mai recent cadru detectat; reîncarcă după ce se termină.',
     'show.playerMissing.title': 'Niciun player pentru acest eveniment',
-    'show.playbackMissing': 'Datele de redare nu sunt disponibile.',
     'show.playingAhead.title': 'redare înainte',
     'show.playingAhead.detail':
         'Ai trecut dincolo de evenimentul pentru care s-a deschis pagina, așa că metadatele de mai jos descriu acel eveniment.',

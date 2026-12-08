@@ -20,6 +20,8 @@ import { labelName } from '../../lib/labels';
 import { hasPriority, liveThumbnailUrl } from '../../lib/thumbnails';
 import { formatFriendlyDay, formatHour, formatNumber, t } from '../../i18n';
 
+import { warmReview } from './detail';
+
 import {
     GRID_GAP,
     HEADER_HEIGHT,
@@ -501,6 +503,20 @@ function EventCard(props: EventCardProps) {
             href={`/events/${props.event.id}`}
             preserveState
             tabIndex={props.tabIndex}
+            // The playback body can already be on its way while the visit is still being answered.
+            // A finger landing may be the start of a scroll, so touch waits for the lift (a scroll
+            // ends in `pointercancel`, never in `pointerup`); a mouse press is always an intent.
+            // A live event has no playback yet, so there is nothing to ask for.
+            onPointerDown={(pointer) => {
+                if (pointer.button === 0 && pointer.pointerType !== 'touch' && !live()) {
+                    warmReview(props.event.id);
+                }
+            }}
+            onPointerUp={(pointer) => {
+                if (pointer.button === 0 && pointer.pointerType === 'touch' && !live()) {
+                    warmReview(props.event.id);
+                }
+            }}
             onFocus={props.onFocus}
             onKeyDown={props.onKeyDown}
             class={CARD}

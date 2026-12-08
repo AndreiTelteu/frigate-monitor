@@ -150,7 +150,7 @@ se reconstruiește.
 | `/` și orice altceva | `app:8080` | aplicația Rust (Inertia, JSON, auth, SSE) |
 | `/assets/`, `/build/assets/` | `app:8080` + `Cache-Control: immutable` | bundle-uri Vite hash-uite |
 | `/frigate/api/*` | `frigate:5000/api/*` | JSON, thumbnails, snapshots, mapping VOD |
-| `/frigate/vod/*` | `frigate:5000/vod/*` | **HLS**: `master.m3u8` + segmente |
+| `/frigate/vod/*` | `frigate:5000/vod/*` | **HLS**: `master.m3u8` / `index-v1.m3u8` + segmente |
 | `/frigate/live/*` | `frigate:5000/live/*` | WebSocket (MSE implicit, WebRTC opțional) |
 | `POST /frigate/api/go2rtc/webrtc` | `frigate:5000/api/go2rtc/webrtc` | singurul POST expus (semnalizare WebRTC) |
 | `/api/stream` | `app:8080` | SSE, fără buffering (stub până la PBI 023) |

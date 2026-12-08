@@ -69,6 +69,8 @@ function hlsConfig(startAt: number | undefined) {
         backBufferLength: 90,
         maxBufferLength: 10,
         maxBufferSize: 20 * 1000 * 1000,
+        // No `progressive: true`: nginx-vod writes one moof/mdat pair per segment (a real 13 s
+        // segment is 11 MB), and hls.js appends only complete pairs, so streaming gains nothing.
         startPosition: startAt,
         abrEwmaDefaultEstimate: 5_000_000,
     };

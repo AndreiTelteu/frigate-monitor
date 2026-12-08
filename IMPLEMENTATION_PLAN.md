@@ -281,7 +281,7 @@ Convenții:
 - toate timpurile în **epoch seconds** (JSON number), formatarea se face în UI cu `Intl.DateTimeFormat` și timezone-ul browserului;
 - erori uniforme `{ error: { code, message, details? } }`;
 - `ETag` + `If-None-Match` pe `/api/events` și `/api/timeline` (coverage se schimbă rar);
-- `hlsUrl` și `posterUrl`/`snapshotUrl` se construiesc **server-side**, ca path-uri absolute prin proxy: `/frigate/vod/...`, `/frigate/api/events/{id}/thumbnail.webp`. Clientul nu compune niciodată URL-uri către Frigate, ca să nu duplicăm convenția `/vod` vs `/api/vod` în două locuri.
+- `hlsUrl` și `posterUrl`/`snapshotUrl` se construiesc **server-side**, ca path-uri absolute prin proxy: `/frigate/vod/...`, `/frigate/api/events/{id}/thumbnail.webp`. Clientul nu compune niciodată URL-uri către Frigate, ca să nu duplicăm convenția `/vod` vs `/api/vod` în două locuri. Când serverul a citit playlist-urile ca să scoată duratele (manifeste derivate din segmente și fallback-ul pe playlist-ul evenimentului), `hlsUrl` indică direct media playlist-ul (`index-v1.m3u8`): master-ul listează o singură variantă, deci browserul sare peste un request. Ferestrele derivate din `recordings/coverage` păstrează `master.m3u8`.
 
 ---
 

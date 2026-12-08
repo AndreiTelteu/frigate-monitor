@@ -69,14 +69,16 @@ export type EventNoteItem = { id: number; body: string; createdAt: number };
 
 export type EventTagItem = { id: number; name: string; color: string | null };
 
-/** Everything `GET /events/{id}` sends, including the body `GET /api/events/{id}/playback` returns. */
+/**
+ * Everything `GET /events/{id}` sends. The playback body is deliberately not here: deriving it
+ * needs the NVR, so the page fetches it from `GET /api/events/{id}/playback` (see `reviewFor`).
+ */
 export type ShowPageProps = {
     event: EventDetail;
     /** The detected frame (`snapshot.jpg`), as a server-built `/frigate/...` proxy path. */
     snapshotUrl: string;
-    /** The review payload as read on the server, or `null` when it could not be built. */
-    playback: ReviewResponse | null;
-    playbackError: string | null;
+    /** The progressive MP4 download, as a server-built `/frigate/...` proxy path. */
+    clipUrl: string;
     neighbors: Neighbors;
     notes: EventNoteItem[];
     tags: EventTagItem[];
@@ -256,6 +258,59 @@ export async function fetchReview(id: string, signal?: AbortSignal): Promise<Rev
     }
 
     return body as ReviewResponse;
+}
+
+/** The server answers `private, max-age=10` and caches the derivation for as long. */
+const REVIEW_FRESH_MS = 10_000;
+const REVIEW_KEPT = 20;
+
+const recentReviews = new Map<string, { at: number; promise: Promise<ReviewResponse> }>();
+
+/**
+ * The review of an event, shared between whoever asks within ten seconds.
+ *
+ * A card warms it on pointer-down, so by the time the click has navigated the request is already
+ * in flight (or done) and the page awaits the same promise instead of starting a second one. A
+ * failure is forgotten at once: the next ask, such as a retry, goes back to the network.
+ */
+export function reviewFor(id: string): Promise<ReviewResponse> {
+    const now = Date.now();
+    const known = recentReviews.get(id);
+
+    if (known && now - known.at < REVIEW_FRESH_MS) {
+        return known.promise;
+    }
+
+    const promise = fetchReview(id);
+
+    recentReviews.set(id, { at: now, promise });
+    promise.catch(() => {
+        if (recentReviews.get(id)?.promise === promise) {
+            recentReviews.delete(id);
+        }
+    });
+
+    while (recentReviews.size > REVIEW_KEPT) {
+        const oldest = recentReviews.keys().next().value;
+
+        if (oldest === undefined) {
+            break;
+        }
+
+        recentReviews.delete(oldest);
+    }
+
+    return promise;
+}
+
+/** Starts the request for an event the reader is about to open; the outcome is picked up later. */
+export function warmReview(id: string): void {
+    reviewFor(id).catch(() => undefined);
+}
+
+/** Forgets what `reviewFor` kept, so the next call asks the server again. */
+export function forgetReview(id: string): void {
+    recentReviews.delete(id);
 }
 
 /**

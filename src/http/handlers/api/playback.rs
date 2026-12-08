@@ -53,9 +53,13 @@ pub async fn show(Params(id): Params<String>) -> laravel::Result<Response> {
     // A finished event always ends before `now`; `max(end)` only guards against a skewed clock.
     let window_to = (end + REVIEW_WINDOW_SECONDS).min(now).max(end);
 
-    let markers = event::markers(&event.camera, window_from, window_to).await?;
+    let (markers, segments) = tokio::join!(
+        event::markers(&event.camera, window_from, window_to),
+        client.recordings(&event.camera, window_from, window_to),
+    );
+    let markers = markers?;
 
-    let segments = match client.recordings(&event.camera, window_from, window_to).await {
+    let segments = match segments {
         Ok(segments) => timeline::overlapping(segments, window_from, window_to),
         Err(frigate::Error::NotFound) => Vec::new(),
         Err(error) => return Ok(error_response(error)),

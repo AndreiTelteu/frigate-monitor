@@ -195,7 +195,7 @@ async fn the_timeline_derives_from_segments_when_coverage_is_missing(_app: Appli
     assert_eq!(timeline.windows.len(), 1);
     assert_eq!(
         timeline.windows[0].hls_url,
-        "/frigate/vod/curte/start/1796379480/end/1796379660/master.m3u8"
+        "/frigate/vod/curte/start/1796379480/end/1796379660/index-v1.m3u8"
     );
     assert_eq!(timeline.windows[0].source, Source::Segments);
     assert!(timeline.codecs_compatible);
@@ -243,7 +243,7 @@ async fn a_build_with_pinned_vod_gets_the_pinned_url(_app: Application) {
     assert_eq!(timeline.stream, "main");
     assert_eq!(
         timeline.windows[0].hls_url,
-        "/frigate/vod/curte/main/start/1796379480/end/1796379660/master.m3u8"
+        "/frigate/vod/curte/main/start/1796379480/end/1796379660/index-v1.m3u8"
     );
     assert_eq!(client.supports_pinned_vod(), Some(true));
 }
@@ -352,7 +352,7 @@ async fn playback_prefers_the_pinned_range_and_falls_back_to_the_event_playlist(
     assert_eq!(playback.stream, "auto");
     assert_eq!(
         playback.hls_url,
-        "/frigate/vod/event/1796379544.703305-lsyqwz/master.m3u8?padding=5"
+        "/frigate/vod/event/1796379544.703305-lsyqwz/index-v1.m3u8?padding=5"
     );
     assert_eq!(
         playback.clip_url,
@@ -425,7 +425,7 @@ async fn playback_uses_the_range_manifest_when_recordings_exist(_app: Applicatio
     assert_eq!(playback.source, Source::Segments);
     assert_eq!(
         playback.hls_url,
-        "/frigate/vod/curte/start/1796379544.703305/end/1796379558.964237/master.m3u8"
+        "/frigate/vod/curte/start/1796379544.703305/end/1796379558.964237/index-v1.m3u8"
     );
     assert!(!playback.timelines["auto"].is_empty());
 }
@@ -479,11 +479,63 @@ async fn playback_of_a_merged_range_uses_that_range_for_the_manifest(_app: Appli
     assert_eq!(playback.range.start, 1_796_379_400.0);
     assert_eq!(playback.range.end, 1_796_379_700.0);
     assert!(playback.hls_url.starts_with("/frigate/vod/curte/start/"));
-    assert!(playback.hls_url.ends_with("/master.m3u8"));
+    // The browser gets the media playlist itself: the master names a single variant, so reading it
+    // again in the player would only add a round trip.
+    assert!(playback.hls_url.ends_with("/index-v1.m3u8"));
     assert!(!playback.hls_url.contains("/api/vod/"));
     assert!(playback.clip_url.contains(EVENT_ID));
     assert!(playback.poster_url.contains(EVENT_ID));
     assert!(!playback.timelines["auto"].is_empty());
+}
+
+#[laravel::test]
+async fn the_playback_of_a_range_is_cached(_app: Application) {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/curte/recordings"))
+        .respond_with(json_response(RECORDINGS))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/vod/curte/main/start/.+/master\.m3u8$"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/vod/curte/start/.+/master\.m3u8$"))
+        .respond_with(playlist_response(RANGE_MASTER))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/vod/curte/start/.+/index-v1\.m3u8$"))
+        .respond_with(playlist_response(RANGE_MEDIA))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = client(&server);
+    let event = EventRef {
+        id: EVENT_ID,
+        camera: "curte",
+        start: 1_796_379_544.703305,
+        end: 1_796_379_558.964237,
+    };
+
+    let first = player::playback_range(&client, event, 1_796_379_400.0, 1_796_379_700.0)
+        .await
+        .unwrap();
+    let second = player::playback_range(&client, event, 1_796_379_400.0, 1_796_379_700.0)
+        .await
+        .unwrap();
+
+    assert_eq!(first, second);
+    server.verify().await;
 }
 
 #[test]

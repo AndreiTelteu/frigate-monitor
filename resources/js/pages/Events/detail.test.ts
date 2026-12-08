@@ -8,7 +8,7 @@
  * created. A timing assertion would measure the machine, not the product.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mergeRanges, type MergedRange } from '../../lib/ranges';
 import type { TimelineClip } from '../../lib/vod';
@@ -18,13 +18,16 @@ import {
     eventIdFromUrl,
     eventSeek,
     eventUrl,
+    forgetReview,
     markerById,
     planNavigation,
     playingEventAt,
     EVENT_LEAD_SECONDS,
     replaceEventUrl,
+    reviewFor,
     seekOffset,
     timelineUrl,
+    warmReview,
     SEEK_CUSHION_SECONDS,
     type ReviewMarker,
 } from './detail';
@@ -319,5 +322,73 @@ describe('replaceEventUrl', () => {
 
         replace.mockRestore();
         window.history.replaceState(null, '', '/');
+    });
+});
+
+describe('reviewFor', () => {
+    const body = { hlsUrl: '/frigate/vod/curte/start/1/end/2/index-v1.m3u8' };
+
+    const answer = () => new Response(JSON.stringify(body), { status: 200 });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+        forgetReview('a');
+        forgetReview('b');
+    });
+
+    it('shares one request between a warm-up and the page that follows it', async () => {
+        const fetcher = vi.fn(async () => answer());
+        vi.stubGlobal('fetch', fetcher);
+
+        warmReview('a');
+        const review = await reviewFor('a');
+
+        expect(review.hlsUrl).toBe(body.hlsUrl);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        expect(fetcher.mock.calls[0]).toEqual([
+            '/api/events/a/playback',
+            expect.objectContaining({ credentials: 'same-origin' }),
+        ]);
+    });
+
+    it('asks again once the server would have recomputed the answer', async () => {
+        vi.useFakeTimers();
+        const fetcher = vi.fn(async () => answer());
+        vi.stubGlobal('fetch', fetcher);
+
+        await reviewFor('a');
+        vi.advanceTimersByTime(9_000);
+        await reviewFor('a');
+        expect(fetcher).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(2_000);
+        await reviewFor('a');
+        expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps events apart and forgets on request', async () => {
+        const fetcher = vi.fn(async () => answer());
+        vi.stubGlobal('fetch', fetcher);
+
+        await reviewFor('a');
+        await reviewFor('b');
+        expect(fetcher).toHaveBeenCalledTimes(2);
+
+        forgetReview('a');
+        await reviewFor('a');
+        expect(fetcher).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not keep a failure, so a retry reaches the network', async () => {
+        const fetcher = vi
+            .fn()
+            .mockResolvedValueOnce(new Response('{"error":{"message":"down"}}', { status: 502 }))
+            .mockResolvedValueOnce(answer());
+        vi.stubGlobal('fetch', fetcher);
+
+        await expect(reviewFor('a')).rejects.toThrow();
+        await expect(reviewFor('a')).resolves.toMatchObject({ hlsUrl: body.hlsUrl });
+        expect(fetcher).toHaveBeenCalledTimes(2);
     });
 });

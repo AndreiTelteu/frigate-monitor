@@ -6,9 +6,10 @@
 //! therefore the first page of exactly the feed the client keeps paging in JSON; Frigate is never
 //! called here, so an unreachable NVR only affects thumbnails and the sync banner.
 //!
-//! The detail page reads the local row for everything it shows as metadata, so a cold deep link
-//! paints without waiting for the NVR. Only the playback body needs Frigate: when that call fails
-//! the page still renders, with the reason where the player would be.
+//! The detail page reads the local row for everything it shows as metadata, so a click never waits
+//! for the NVR. The playback body needs Frigate, so the page fetches it from
+//! `GET /api/events/{id}/playback` after it has painted the poster; when that call fails the page
+//! still renders, with the reason where the player would be.
 
 use std::collections::BTreeMap;
 
@@ -17,17 +18,12 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::frigate;
 use crate::http::handlers::event_feed::{EventItem, parse_filters};
 use crate::http::handlers::saved_views;
 use crate::models::event::{self, Event, Filters};
 use crate::models::{Camera, EventNote, Tag, User, tag};
-use crate::player::{self, EventRef, Range, playlist, ranges, timeline};
+use crate::player::playlist;
 use crate::sync::state::{self, ServerSync};
-
-/// How far around the event the review ranges are computed. The same window
-/// `GET /api/events/{id}/playback` uses, so both answer with the same ranges and markers.
-const REVIEW_WINDOW_SECONDS: f64 = 3.0 * 3600.0;
 
 pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Page> {
     let (filters, filter_error) = match parse_filters(request.uri().query().unwrap_or_default()) {
@@ -76,9 +72,9 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
 /// One event's detail page.
 ///
-/// The local row is the source of truth for the header and the metadata panel, so a cold deep
-/// link never waits for the NVR. The playback body is the same one the JSON endpoint returns;
-/// when it cannot be built the page still renders and says why.
+/// The local row is the source of truth for the header and the metadata panel, so the visit never
+/// waits for the NVR. The playback body is not part of the props: the page asks the JSON endpoint
+/// for it (a card's pointer-down already has), so the poster paints while the manifest is derived.
 ///
 /// The page also owns the write side of its notes and tags panels, so it receives the CSRF token
 /// and the server's full tag catalogue: the client only ever composes requests to this app, never
@@ -92,33 +88,29 @@ pub async fn show(
         return Err(laravel::abort(404));
     };
 
+    let (prev, next, notes, tags, available_tags) = tokio::join!(
+        neighbour(&event, Direction::Older),
+        neighbour(&event, Direction::Newer),
+        notes(&event.id, Some(user.id)),
+        tags(&event.id),
+        tag::catalogue(event.server_id),
+    );
     let neighbors = Neighbors {
-        prev: neighbour(&event, Direction::Older).await?,
-        next: neighbour(&event, Direction::Newer).await?,
+        prev: prev?,
+        next: next?,
     };
-    let notes = notes(&event.id, Some(user.id)).await?;
-    let tags = tags(&event.id).await?;
-    let available_tags = tag::catalogue(event.server_id)
-        .await?
-        .into_iter()
-        .map(TagItem::from)
-        .collect();
+    let available_tags = available_tags?.into_iter().map(TagItem::from).collect();
     let csrf_token = request.session().map(|session| session.token()).unwrap_or_default();
-    let (playback, playback_error) = match review_payload(&event).await {
-        Ok(playback) => (Some(playback), None),
-        Err(reason) => (None, Some(reason)),
-    };
 
     Ok(inertia::render(
         "Events/Show",
         ShowPage {
             event: EventItem::from(event),
             snapshot_url: playlist::event_snapshot_url(&id).unwrap_or_default(),
-            playback,
-            playback_error,
+            clip_url: playlist::event_clip_url(&id).unwrap_or_default(),
             neighbors,
-            notes,
-            tags,
+            notes: notes?,
+            tags: tags?,
             available_tags,
             csrf_token,
         },
@@ -198,67 +190,6 @@ pub(crate) async fn tags(event_id: &str) -> laravel::Result<Vec<TagItem>> {
         .await?;
 
     Ok(tags.into_iter().map(TagItem::from).collect())
-}
-
-/// The body `GET /api/events/{id}/playback` serves, built here as well because the page paints the
-/// player from its first response instead of waiting for a second request.
-///
-/// This mirrors [`crate::http::handlers::api::playback`]; the two must answer identically, or the
-/// first paint and every later client fetch would disagree about ranges and markers.
-async fn review_payload(event: &Event) -> Result<ReviewPayload, String> {
-    let Some(end) = event.end_time else {
-        return Err("The event is still in progress; playback is available when it ends.".to_owned());
-    };
-
-    let client = frigate::shared().map_err(|error| error.to_string())?;
-    let now = laravel::now().timestamp().as_second() as f64;
-    let window_from = event.start_time - REVIEW_WINDOW_SECONDS;
-    // A finished event always ends before `now`; `max(end)` only guards against a skewed clock.
-    let window_to = (end + REVIEW_WINDOW_SECONDS).min(now).max(end);
-
-    let markers = event::markers(&event.camera, window_from, window_to)
-        .await
-        .map_err(|error| error.to_string())?;
-
-    let segments = match client.recordings(&event.camera, window_from, window_to).await {
-        Ok(segments) => timeline::overlapping(segments, window_from, window_to),
-        Err(frigate::Error::NotFound) => Vec::new(),
-        Err(error) => return Err(error.to_string()),
-    };
-    // Spans only need clip boundaries; the playlist durations would cost a second request.
-    let spans = timeline::spans(&timeline::clips(&segments, &[]));
-
-    let occurrences: Vec<ranges::Occurrence> = markers
-        .iter()
-        .map(|marker| ranges::Occurrence {
-            start_time: marker.start_time,
-            end_time: marker.end_time,
-        })
-        .collect();
-    let merged = ranges::merge(&occurrences, &spans, ranges::Options::at(now));
-    let current_range_index = ranges::locate(&merged, event.start_time);
-
-    let reference = EventRef {
-        id: &event.id,
-        camera: &event.camera,
-        start: event.start_time,
-        end,
-    };
-
-    // An event with no recording at all keeps the event-playlist fallback.
-    let playback = match current_range_index {
-        Some(index) => player::playback_range(client, reference, merged[index].start, merged[index].end).await,
-        None => player::playback(client, reference).await,
-    }
-    .map_err(|error| error.to_string())?;
-
-    Ok(ReviewPayload {
-        playback,
-        camera: event.camera.clone(),
-        ranges: merged,
-        current_range_index,
-        markers,
-    })
 }
 
 /// One invalid parameter is enough to drop every filter, so say which ones were ignored instead
@@ -381,9 +312,8 @@ struct ShowPage {
     /// The detected frame as a `/frigate/...` proxy path. Built here, not in the browser, and
     /// independent of the playback body so a live event still has a poster.
     snapshot_url: String,
-    playback: Option<ReviewPayload>,
-    /// Why the player has nothing to show. Present exactly when `playback` is absent.
-    playback_error: Option<String>,
+    /// The progressive MP4 download. Like the snapshot it is a path, not something to derive.
+    clip_url: String,
     neighbors: Neighbors,
     notes: Vec<NoteItem>,
     tags: Vec<TagItem>,
@@ -397,18 +327,6 @@ struct ShowPage {
 struct Neighbors {
     prev: Option<event::Marker>,
     next: Option<event::Marker>,
-}
-
-/// The playback body, identical to [`crate::http::handlers::api::playback`]'s response.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ReviewPayload {
-    #[serde(flatten)]
-    playback: player::Playback,
-    camera: String,
-    ranges: Vec<Range>,
-    current_range_index: Option<usize>,
-    markers: Vec<event::Marker>,
 }
 
 #[derive(Serialize)]
