@@ -1,5 +1,4 @@
 use laravel::auth::Authenticate;
-use laravel::http::middleware::PreventRequestForgery;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
@@ -62,9 +61,7 @@ pub fn routes(route: &mut Router) {
         route.get("/metrics", metrics::show);
     });
 
-    route
-        .fallback(async || laravel::abort(404))
-        .without_middleware::<PreventRequestForgery>();
+    route.fallback(async || laravel::abort(404));
 }
 
 /// Dev-only primitive gallery. The check runs on the server for every request, so a

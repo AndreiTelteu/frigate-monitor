@@ -9,7 +9,7 @@ use app::models::FrigateServer;
 use app::models::User;
 use app::models::event::{self, Filters, Search};
 use laravel::db;
-use laravel::db::sqlx::{AssertSqlSafe, Postgres, Row};
+use laravel::db::AssertSqlSafe;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -461,11 +461,11 @@ async fn explain(filters: &Filters, server_id: u64, search: Search) -> String {
         .unwrap();
     let statement = format!("EXPLAIN (COSTS OFF) {}", inline(sql.text(), sql.bindings()));
 
-    let connection = db::default_connection_for::<Postgres>().unwrap();
+    let connection = db::default_connection().unwrap();
     let rows = connection.query(AssertSqlSafe(statement)).select().await.unwrap();
 
     rows.iter()
-        .map(|row| row.try_get::<String, _>("QUERY PLAN").unwrap())
+        .map(|row| row.try_get::<String>("QUERY PLAN").unwrap())
         .collect::<Vec<_>>()
         .join("\n")
 }

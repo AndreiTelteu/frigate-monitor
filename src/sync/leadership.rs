@@ -9,9 +9,10 @@
 //! * a connection returned to the pool with a lock still held would be unlocked by whichever
 //!   session picked it up next, or never.
 //!
-//! So [`acquire`] opens a private connection from the application's database configuration,
-//! takes the lock on it and hands it back to [`Leadership`]. Dropping the connection ends the
-//! session, which releases the lock — a panic therefore cannot leave the worker locked out.
+//! So [`acquire`] opens an unregistered on-demand connection from the application's database
+//! configuration, holds it open with a transaction, takes the lock on it and hands it back to
+//! [`Leadership`]. Dropping the transaction rolls back and closes the connection, which ends the
+//! session and releases the lock — a panic therefore cannot leave the worker locked out.
 //!
 //! The key hashes the server id **and the application's database name**. Advisory locks are
 //! cluster-wide, so without the database name a staging copy of this app on the same PostgreSQL
@@ -22,17 +23,15 @@
 //! can only be skipped is worse than one that is absent: the worker's availability is exactly the
 //! availability of Frigate and PostgreSQL.
 
-use laravel::config::database::Source;
-use laravel::db::sqlx::postgres::PgConnectOptions;
-use laravel::db::sqlx::{Connection as _, PgConnection};
-use laravel::db::{self, sqlx};
+use laravel::config::database::{ConnectionConfig, Source};
+use laravel::db::{self, Transaction};
 
 use crate::sync::Error;
 
 /// A held advisory lock, released when this value is dropped.
 #[derive(Debug)]
 pub struct Leadership {
-    connection: PgConnection,
+    transaction: Transaction<'static>,
     key: i64,
 }
 
@@ -41,20 +40,21 @@ pub struct Leadership {
 /// `Ok(None)` means another worker holds the lock, which is not an error: the cycle is skipped.
 pub async fn acquire(server_id: u64) -> laravel::Result<Option<Leadership>> {
     let key = lock_key(server_id, &application_database().await?);
-    let options = connect_options()?;
+    let connection = db::manager().connect(connection_config()?)?;
+    let mut transaction = connection.begin().await?;
 
-    let mut connection = PgConnection::connect_with(&options).await?;
-
-    let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+    let acquired: bool = transaction
+        .query("SELECT pg_try_advisory_lock($1)")
         .bind(key)
-        .fetch_one(&mut connection)
-        .await?;
+        .scalar()
+        .await?
+        .unwrap_or(false);
 
     if !acquired {
         return Ok(None);
     }
 
-    Ok(Some(Leadership { connection, key }))
+    Ok(Some(Leadership { transaction, key }))
 }
 
 impl Leadership {
@@ -64,10 +64,13 @@ impl Leadership {
 
     /// Unlock explicitly so the next cycle can start before this connection is torn down.
     pub async fn release(mut self) -> laravel::Result<()> {
-        let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1)")
+        let released: bool = self
+            .transaction
+            .query("SELECT pg_advisory_unlock($1)")
             .bind(self.key)
-            .fetch_one(&mut self.connection)
-            .await?;
+            .scalar()
+            .await?
+            .unwrap_or(false);
 
         if !released {
             tracing::warn!(
@@ -75,6 +78,8 @@ impl Leadership {
                 "the sync advisory lock was already released; another cycle may have run"
             );
         }
+
+        self.transaction.commit().await?;
 
         Ok(())
     }
@@ -88,9 +93,10 @@ async fn application_database() -> laravel::Result<String> {
         .unwrap_or_default())
 }
 
-/// Connect options for the default connection, so the lock session talks to the same server as
-/// the queries it guards.
-fn connect_options() -> std::result::Result<PgConnectOptions, Error> {
+/// Connection options for the default connection, so the lock session talks to the same server as
+/// the queries it guards. The pool is capped at one connection because this handle only ever holds
+/// the lock session.
+fn connection_config() -> std::result::Result<ConnectionConfig, Error> {
     let database = &laravel::config().database;
 
     let connection = database
@@ -98,16 +104,17 @@ fn connect_options() -> std::result::Result<PgConnectOptions, Error> {
         .get(&database.default)
         .ok_or_else(|| Error::Data(format!("no `{}` database connection", database.default)))?;
 
-    match &connection.source {
-        Source::Url(url) => url
-            .parse::<PgConnectOptions>()
-            .map_err(|error| Error::Data(format!("the database URL is not a PostgreSQL URL: {error}"))),
-        Source::Postgres(options) => Ok(options.clone()),
-        other => Err(Error::Data(format!(
-            "the database connection `{}` is not PostgreSQL ({other:?})",
+    if !matches!(&connection.source, Source::Url(_) | Source::Postgres(_)) {
+        return Err(Error::Data(format!(
+            "the database connection `{}` is not PostgreSQL",
             database.default
-        ))),
+        )));
     }
+
+    let mut config = connection.clone();
+    config.max_connections = 1;
+
+    Ok(config)
 }
 
 /// A stable 64-bit key for `(database, server_id)`.

@@ -10,7 +10,7 @@ use app::models::FrigateServer;
 use app::models::User;
 use app::models::event::{self, Filters};
 use laravel::db;
-use laravel::db::sqlx::{AssertSqlSafe, Postgres, Row};
+use laravel::db::AssertSqlSafe;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -128,7 +128,7 @@ async fn events_api_maps_each_filter_to_a_predicate(_app: Application) {
         r#""camera" in ($2)"#,
         r#""label" in ($3)"#,
         r#""sub_label" in ($4)"#,
-        "zones @> jsonb_build_array($5)",
+        "zones @> jsonb_build_array($5::text)",
         "(data ? 'recognized_license_plate')",
         "(data->>'recognized_license_plate' = $6)",
         r#""start_time" > $7"#,
@@ -481,11 +481,11 @@ async fn explain(filters: &Filters, server_id: u64) -> String {
         .unwrap();
     let statement = format!("EXPLAIN (COSTS OFF) {}", inline(sql.text(), sql.bindings()));
 
-    let connection = db::default_connection_for::<Postgres>().unwrap();
+    let connection = db::default_connection().unwrap();
     let rows = connection.query(AssertSqlSafe(statement)).select().await.unwrap();
 
     rows.iter()
-        .map(|row| row.try_get::<String, _>("QUERY PLAN").unwrap())
+        .map(|row| row.try_get::<String>("QUERY PLAN").unwrap())
         .collect::<Vec<_>>()
         .join("\n")
 }

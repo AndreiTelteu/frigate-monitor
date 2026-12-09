@@ -388,7 +388,11 @@ fn search_match(term: &str, search: Search) -> db::Condition {
 /// semantics; `?`/`?|` would say it directly but `jsonb_path_ops` does not index existence
 /// operators, so the zone filter would become a sequential scan.
 fn zones_match(zones: &[String]) -> db::Condition {
-    db::any(zones.iter().map(|zone| db::raw!("zones @> jsonb_build_array({zone})")))
+    db::any(
+        zones
+            .iter()
+            .map(|zone| db::raw!("zones @> jsonb_build_array({zone}::text)")),
+    )
 }
 
 /// Any of the plate values matches. A value Frigate would read as a regular expression (it starts
@@ -397,7 +401,7 @@ fn zones_match(zones: &[String]) -> db::Condition {
 /// The key check is redundant next to the equality but lets the planner prove the partial index's
 /// predicate; it cannot derive `data ? 'recognized_license_plate'` from `->>` alone.
 fn plates_match(plates: &[String]) -> db::Condition {
-    let has_plate = || db::raw!(db::sqlx::AssertSqlSafe("data ? 'recognized_license_plate'"));
+    let has_plate = || db::raw!(db::AssertSqlSafe("data ? 'recognized_license_plate'"));
 
     db::any(plates.iter().map(|plate| {
         if plate_pattern(plate) {

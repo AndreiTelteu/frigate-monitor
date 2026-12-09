@@ -1,4 +1,4 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 /// The text the feed searches: label, sub-label, description and plate, case-folded and stripped of
 /// diacritics. `search` (the `tsvector`) and `search_text` (the trigram source) are both generated
@@ -12,7 +12,7 @@ const SEARCH_TEXT: &str = "lower(frigate_unaccent(\
     coalesce(data->>'description', '') || ' ' || \
     coalesce(data->>'recognized_license_plate', '')))";
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     for statement in [
         "CREATE EXTENSION IF NOT EXISTS pg_trgm",
         "CREATE EXTENSION IF NOT EXISTS unaccent",
@@ -37,7 +37,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         "CREATE INDEX events_search_text_trgm_gin ON events USING gin (search_text gin_trgm_ops)"
             .to_owned(),
     ] {
-        tx.query(laravel::db::sqlx::AssertSqlSafe(statement))
+        tx.query(laravel::db::AssertSqlSafe(statement))
             .statement()
             .await?;
     }

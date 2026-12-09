@@ -43,7 +43,7 @@ On a phone the filters start collapsed — the first screen shows events, not th
 
 | Layer | Choice | Why |
 |---|---|---|
-| Backend | Rust + [laravel-rust](https://laravel.com/rust) 0.1.6 (Axum + Tokio) | request handling, auth, migrations, queue |
+| Backend | Rust + [laravel-rust](https://laravel.com/rust) 0.3.0 (Axum + Tokio) | request handling, auth, migrations, queue |
 | Frontend | [SolidJS](https://www.solidjs.com) + Inertia v3 + TypeScript + Tailwind v4 | fine-grained reactivity without a virtual DOM, server-driven pages |
 | Data | PostgreSQL 16 | read model with JSONB, FTS and partial indexes |
 | Cache | Redis 7 (optional) | 10 s timelines; the app also works without it |
