@@ -18,7 +18,7 @@ mod client;
 mod error;
 mod models;
 
-pub use client::{ClientConfig, EventQuery, EventSort, FrigateClient, shared, vod_base_url, vod_url};
+pub use client::{ClientConfig, EventImage, EventQuery, EventSort, FrigateClient, shared, vod_base_url, vod_url};
 pub use error::Error;
 pub use models::{
     CameraConfig, CameraObjects, Coverage, CoverageSpan, CoverageStream, Event, EventContext, EventData, EventList,

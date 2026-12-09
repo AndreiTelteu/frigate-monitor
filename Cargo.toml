@@ -12,6 +12,7 @@ name = "app"
 [dependencies]
 # Pinned exactly: Laravel for Rust 0.x may break APIs between minor releases.
 laravel-rust = { version = "=0.3.0", features = ["database-postgres", "redis"] }
+laravel-webpush = { git = "https://github.com/AndreiTelteu/laravel-webpush-rust", branch = "fork-main", default-features = false, features = ["laravel", "postgres"] }
 mimalloc = "0.1"
 reqwest = { version = "0.13", features = ["json", "query"] }
 serde = { version = "1", features = ["derive"] }

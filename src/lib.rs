@@ -7,6 +7,7 @@ pub mod frigate;
 pub mod http;
 pub mod listeners;
 pub mod models;
+pub mod notifications;
 pub mod player;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]

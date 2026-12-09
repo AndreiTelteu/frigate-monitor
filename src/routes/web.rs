@@ -1,15 +1,26 @@
 use laravel::auth::Authenticate;
+use laravel::http::middleware::ValidateSignature;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 
-use crate::http::handlers::{api, auth, event_annotations, events, live, metrics, saved_views, settings, timeline};
+use crate::http::handlers::{
+    api, auth, event_annotations, events, live, metrics, push, saved_views, settings, timeline,
+};
 
 pub fn routes(route: &mut Router) {
     route.get("/login", auth::show_login);
     route.post("/login", auth::login);
 
+    // Fetched by the operating system for a notification's picture, so it has no session to check:
+    // the signature (and its expiry) is the credential.
+    route
+        .get("/push/events/{event}/image", push::image)
+        .middleware(ValidateSignature);
+
     route.middleware(Authenticate).group(|route| {
         route.post("/logout", auth::logout);
+        route.post("/push-subscriptions", push::store);
+        route.delete("/push-subscriptions", push::destroy);
         route.post("/auth/refresh", auth::refresh);
 
         route.get("/", events::index);

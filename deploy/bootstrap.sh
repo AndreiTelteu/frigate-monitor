@@ -66,7 +66,7 @@ DATABASE_URL=postgres://frigate_monitor:${db_password}@postgres:5432/frigate_mon
 DB_URL=postgres://frigate_monitor:${db_password}@postgres:5432/frigate_monitor
 
 SESSION_DRIVER=cookie
-SESSION_LIFETIME=120
+SESSION_LIFETIME=259200
 CACHE_STORE=redis
 REDIS_URL=redis://redis:6379
 QUEUE_CONNECTION=sync

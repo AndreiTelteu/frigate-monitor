@@ -16,7 +16,8 @@
 //! write every 15 s and costs a raw statement the batch upsert cannot express.
 
 use crate::frigate::{EventQuery, EventSort, FrigateClient};
-use crate::models::sync_cursor;
+use crate::models::{event, sync_cursor};
+use crate::notifications;
 use crate::sync::Result;
 use crate::sync::backfill;
 use crate::sync::store;
@@ -63,7 +64,15 @@ pub async fn run(server_id: u64, client: &FrigateClient, camera: &str, now: i64)
     let newest = events.iter().map(|event| event.start_time).reduce(f64::max).or(cursor);
 
     let events = store::dedupe(events);
+    let ids: Vec<String> = events.iter().map(|event| event.id.clone()).collect();
+    let known = event::existing_ids(&ids).await?;
     let written = store::upsert(server_id, &events).await?;
+
+    // After the commit, like the stream: a rolled-back batch must never reach a phone.
+    notifications::announce(
+        server_id,
+        events.into_iter().filter(|event| !known.contains(&event.id)).collect(),
+    );
 
     // Only after the rows are committed: a failed write must not move the cursor past the data.
     if let Some(newest) = newest {

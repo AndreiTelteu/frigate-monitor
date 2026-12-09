@@ -997,6 +997,7 @@ name = "frigate-monitor"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "laravel-webpush",
  "mimalloc",
  "reqwest",
  "serde",
@@ -2384,6 +2385,24 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tracing",
+]
+
+[[package]]
+name = "laravel-webpush"
+version = "0.1.0"
+source = "git+https://github.com/AndreiTelteu/laravel-webpush-rust?branch=fork-main#231a4d98e13860feb836225b72f869a5112640f5"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "laravel-rust",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
  "tracing",
 ]
 

@@ -196,6 +196,13 @@ impl EventQuery {
     }
 }
 
+/// An image Frigate rendered for an event, with the type it was served as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventImage {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
 /// Client construction options. Defaults are the production timeouts; tests shorten them.
 #[derive(Clone, Debug)]
 pub struct ClientConfig {
@@ -430,6 +437,25 @@ impl FrigateClient {
         self.get_json(&format!("/api/events/{id}"), &[]).await
     }
 
+    /// A picture of the event for places that cannot send the Frigate cookie, such as a push
+    /// notification: the annotated snapshot, or the thumbnail when the event has none yet.
+    pub async fn event_image(&self, id: &str) -> Result<EventImage, Error> {
+        let id = path_segment(id, "event id")?;
+
+        match self
+            .get_bytes(
+                &format!("/api/events/{id}/snapshot.jpg"),
+                &[("bbox", "1".into()), ("height", "480".into())],
+            )
+            .await
+        {
+            Err(Error::NotFound | Error::Upstream(_)) => {
+                self.get_bytes(&format!("/api/events/{id}/thumbnail.webp"), &[]).await
+            }
+            result => result,
+        }
+    }
+
     /// Previous/current/next event on the same camera.
     ///
     /// Composed from three calls because 0.18 exposes no context route; the extra round
@@ -619,6 +645,32 @@ impl FrigateClient {
             .json::<T>()
             .await
             .map_err(|error| Error::Decode(error.to_string()))
+    }
+
+    async fn get_bytes(&self, path: &str, query: &[(&str, String)]) -> Result<EventImage, Error> {
+        let url = self.url(path);
+
+        let response = self
+            .execute(path, || {
+                let request = self.http.get(&url);
+
+                if query.is_empty() {
+                    request
+                } else {
+                    request.query(query)
+                }
+            })
+            .await?;
+
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let bytes = response.bytes().await.map_err(decode_transport_error)?.to_vec();
+
+        Ok(EventImage { content_type, bytes })
     }
 
     fn url(&self, path: &str) -> String {

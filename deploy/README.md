@@ -63,6 +63,19 @@ Compose citește `.env` din rădăcina proiectului. Minim necesar:
 | `REDIS_URL` | `redis://127.0.0.1:6379` — fără `/N`, ca `REDIS_DB` / `REDIS_CACHE_DB` să aleagă bazele separat |
 | `APP_KEY` | generat o singură dată (`laravel key:generate`) și păstrat; criptează credențialele Frigate |
 
+Pe lângă acestea:
+
+| Variabilă | Rol |
+|---|---|
+| `SESSION_LIFETIME` | minute de inactivitate până la expirarea sesiunii; `259200` = 180 de zile. Glisant: fiecare cerere o reînnoiește, deci nu trebuie să te loghezi cât timp intri măcar o dată la jumătate de an |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | cheile Web Push, generate o singură dată cu `laravel webpush:vapid` (apoi `laravel migrate` pentru tabela `push_subscriptions`). **Nu le schimba**: fiecare abonament din browsere e legat de cheia publică și s-ar pierde |
+| `VAPID_SUBJECT` | `mailto:` sau URL `https:`; implicit `APP_URL`. Safari îl refuză dacă lipsește sau nu e valid |
+
+Notificările cer HTTPS (sau `localhost`) și un `public/sw.js` înregistrat, ceea ce se întâmplă doar în
+build-ul de producție (`npm run build`). Poza din notificare e servită de aplicație la
+`/push/events/{id}/image`, cu URL semnat cu `APP_KEY` și valabil o zi, fiindcă sistemul de operare o cere
+fără cookie-uri; dacă `APP_URL` nu e adresa publică, poza nu se încarcă.
+
 `.env.example` conține doar placeholdere (`CHANGE_ME`) — `.env` real nu se commit-ează.
 
 Postgres este publicat doar pe loopback (`127.0.0.1:5432`), ca să fie accesibil din host.

@@ -53,6 +53,11 @@ pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     auth.attempt(&login.email, &login.password).await?;
     forget_login(&ip).await;
 
+    // The next page asks for notification permission once; see `PushPrompt`.
+    if let Ok(session) = login.request().session() {
+        session.flash("push.ask", true);
+    }
+
     let response = intended(login.request()).into_response();
 
     Ok(match frigate_login_cookie().await {

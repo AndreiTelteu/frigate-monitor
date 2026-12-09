@@ -310,6 +310,18 @@ pub async fn upsert(server_id: u64, events: &[FrigateEvent]) -> laravel::Result<
         .await
 }
 
+/// Which of these ids are already cached, so a sync can tell a new event from a re-read one.
+pub async fn existing_ids(ids: &[String]) -> laravel::Result<Vec<String>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    db::table("events")
+        .filter(col("id").is_in(ids.to_vec()))
+        .pluck("id")
+        .await
+}
+
 fn data_blob(event: &FrigateEvent) -> Value {
     event.data.as_ref().map(|data| json!(data)).unwrap_or_else(|| json!({}))
 }

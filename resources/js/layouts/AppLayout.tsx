@@ -3,6 +3,7 @@ import { For, Show, onCleanup, onMount, type JSX } from 'solid-js';
 
 import { cx } from '../lib/classes';
 import { createHealthMonitor, healthBanners, type BannerTone } from '../lib/health';
+import PushPrompt from '../components/PushPrompt';
 import Badge from '../components/ui/Badge';
 import { t, type MessageKey } from '../i18n';
 
@@ -132,6 +133,8 @@ export default function AppLayout(props: {
                     </nav>
                 </div>
             </header>
+
+            <PushPrompt />
 
             {/* Degradations sit under the header, in flow: they explain stale data without blocking
                 navigation — cached events stay reachable while Frigate is away. */}

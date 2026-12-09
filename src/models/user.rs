@@ -1,7 +1,9 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::notification::Receives;
 use laravel::time::Timestamp;
+use laravel_webpush::{HasPushSubscriptions, WebPush, WebPushRoute};
 
 #[model]
 #[derive(Authenticatable)]
@@ -16,6 +18,14 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl HasPushSubscriptions for User {}
+
+impl Receives<WebPush> for User {
+    fn route(&self) -> Option<WebPushRoute> {
+        self.push_route()
+    }
 }
 
 #[factory(User)]

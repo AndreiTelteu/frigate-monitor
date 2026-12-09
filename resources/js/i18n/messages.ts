@@ -49,6 +49,11 @@ export const en = {
     'common.close': 'Close',
     'common.closeDialog': 'Close dialog',
     'common.dismiss': 'Dismiss notification',
+    'push.title': 'Get notified about new events',
+    'push.detail': 'A notification with a picture when a camera sees something, even with the app closed.',
+    'push.enable': 'Enable notifications',
+    'push.later': 'Not now',
+    'push.failed': 'Notifications could not be enabled. Check the browser permission and try again.',
     'common.comingIn': 'Coming in {pbi}',
     'common.comingSoon':
         'This route exists so the primary navigation is complete. The real page ships with {pbi}; until then it renders this placeholder.',
@@ -700,6 +705,11 @@ export const ro: Record<MessageKey, Message> = {
     'common.close': 'Închide',
     'common.closeDialog': 'Închide dialogul',
     'common.dismiss': 'Închide notificarea',
+    'push.title': 'Primești notificări pentru evenimente noi',
+    'push.detail': 'O notificare cu poză când o cameră vede ceva, chiar și cu aplicația închisă.',
+    'push.enable': 'Activează notificările',
+    'push.later': 'Nu acum',
+    'push.failed': 'Nu am putut activa notificările. Verifică permisiunea din browser și încearcă din nou.',
     'common.comingIn': 'Vine în {pbi}',
     'common.comingSoon':
         'Această rută există ca navigarea principală să fie completă. Pagina reală apare în {pbi}; până atunci se afișează acest substituent.',

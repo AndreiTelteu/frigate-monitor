@@ -2,6 +2,7 @@ use laravel::config::app::Environment;
 use laravel::foundation::ApplicationBuilder;
 use laravel::time::ToSpan;
 use laravel::{Application, inertia, model};
+use laravel_webpush::WebPushServiceProvider;
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware, request_metrics};
 use crate::models::User;
@@ -12,6 +13,9 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        .with_providers(|providers| {
+            providers.add(WebPushServiceProvider);
+        })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
