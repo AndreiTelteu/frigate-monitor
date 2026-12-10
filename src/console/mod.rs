@@ -1,4 +1,5 @@
 mod inspire;
+mod push_test;
 mod sync_purge;
 mod sync_rebuild;
 mod sync_run;
